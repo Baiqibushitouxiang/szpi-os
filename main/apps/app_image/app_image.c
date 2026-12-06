@@ -365,6 +365,10 @@ static uint8_t *load_bmp(const char *path, int32_t *out_w, int32_t *out_h)
     const int32_t  raw_h    = (int32_t)bmp_rd32(hdr + 22);
     const uint16_t bpp      = bmp_rd16(hdr + 28);
     const uint32_t comp     = bmp_rd32(hdr + 30);
+    if (raw_h == INT32_MIN) {
+        lv_fs_close(&f);
+        return NULL;
+    }
     const int32_t  h        = (raw_h < 0) ? -raw_h : raw_h;
 
     if (dib < 40 || comp != 0 || (bpp != 24 && bpp != 32) ||
