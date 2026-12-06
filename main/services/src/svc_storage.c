@@ -102,7 +102,7 @@ esp_err_t svc_storage_iter_start(const char *dir, svc_storage_iter_t *iter)
     return ESP_OK;
 }
 
-svc_storage_entry_t *svc_storage_iter_next(svc_storage_iter_t iter)
+svc_storage_entry_t *svc_storage_iter_next_ex(svc_storage_iter_t iter, bool with_size)
 {
     svc_iter_ctx_t *ctx = (svc_iter_ctx_t *)iter;
     if (ctx == NULL || ctx->dir == NULL) return NULL;
@@ -115,15 +115,24 @@ svc_storage_entry_t *svc_storage_iter_next(svc_storage_iter_t iter)
         ctx->entry.is_dir = (de->d_type == DT_DIR);
         ctx->entry.size = 0;
 
-        if (!ctx->entry.is_dir) {
+        /* FatFs 已返回类型；只列脚本时不为无关媒体文件重查尺寸。 */
+        if (de->d_type == DT_UNKNOWN || (with_size && !ctx->entry.is_dir)) {
             char full[512];
             snprintf(full, sizeof(full), "%s/%s", ctx->base, de->d_name);
             struct stat st;
-            if (stat(full, &st) == 0) ctx->entry.size = (size_t)st.st_size;
+            if (stat(full, &st) == 0) {
+                if (de->d_type == DT_UNKNOWN) ctx->entry.is_dir = S_ISDIR(st.st_mode);
+                if (with_size && !ctx->entry.is_dir) ctx->entry.size = (size_t)st.st_size;
+            }
         }
         return &ctx->entry;
     }
     return NULL;
+}
+
+svc_storage_entry_t *svc_storage_iter_next(svc_storage_iter_t iter)
+{
+    return svc_storage_iter_next_ex(iter, true);
 }
 
 void svc_storage_iter_end(svc_storage_iter_t iter)

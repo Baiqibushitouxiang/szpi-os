@@ -56,6 +56,14 @@ typedef struct {
 typedef void *svc_storage_iter_t;
 esp_err_t svc_storage_iter_start(const char *dir, svc_storage_iter_t *iter);
 svc_storage_entry_t *svc_storage_iter_next(svc_storage_iter_t iter);
+/**
+ * @brief 读取下一项，可省略文件尺寸查询
+ *
+ * with_size 为 false 时只取名称和目录类型，size 固定为 0；已知类型不再调用 stat。
+ * 未知类型仍用 stat 判断目录；查询失败时沿用旧接口的非目录、尺寸 0 结果。
+ * 返回值由迭代器持有，下次读取会覆盖，结束迭代后失效。
+ */
+svc_storage_entry_t *svc_storage_iter_next_ex(svc_storage_iter_t iter, bool with_size);
 void svc_storage_iter_end(svc_storage_iter_t iter);
 
 /**

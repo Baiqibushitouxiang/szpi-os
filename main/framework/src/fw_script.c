@@ -5002,7 +5002,7 @@ static void script_scan_dir(const char *dir, int depth, fw_script_info_t *out, s
     if (svc_storage_iter_start(dir, &it) != ESP_OK) return;   /* 没挂载 / 打不开：跳过 */
 
     svc_storage_entry_t *e = NULL;
-    while (*count < max && (e = svc_storage_iter_next(it)) != NULL) {
+    while (*count < max && (e = svc_storage_iter_next_ex(it, false)) != NULL) {
         char path[FW_SCRIPT_PATH_MAX];
 
         if (snprintf(path, sizeof(path), "%s/%s", dir, e->name) >= (int)sizeof(path)) {
