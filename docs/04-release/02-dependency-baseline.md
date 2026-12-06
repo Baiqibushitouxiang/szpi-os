@@ -14,7 +14,7 @@
 
 因此，历史 `dirty` 标记不表示本工程依赖了未归档的 SDK 功能补丁。原始每文件审计证据保存在维护者本机备份中。核验不以 `--ignore-space-at-eol` 的摘要代替逐字节比较，也不覆盖 SDK 忽略文件对全部外部环境的影响。
 
-[官方 v6.1 签名标签](https://api.github.com/repos/espressif/esp-idf/git/tags/4dc1c65503e98e9a6b4c3c5646237280ba79829b) 指向相同 commit。CI 声明使用 `espressif/idf:v6.1`；本轮从当前网络读取容器 Registry 元数据未成功，容器拉取与 Linux Actions 构建结果须单独记录。SDK 标签相同不代表工具链、容器和固件字节相同。
+[官方 v6.1 签名标签](https://api.github.com/repos/espressif/esp-idf/git/tags/4dc1c65503e98e9a6b4c3c5646237280ba79829b) 指向相同 commit。随后 Linux Actions 已实际拉取 `espressif/idf:v6.1` 并完成构建，容器 digest 及产物记录见本文末节。SDK 标签、容器与工具链分别留证，不据版本名称推断固件字节相同。
 
 [默认配置](../../sdkconfig.defaults) 是新构建的配置策略；实板快照用于对齐已知板卡配置。修改配置使用 ESP-IDF 的配置流程，避免直接编辑自动生成的配置。诊断构建和日常构建分别使用独立目录及配置。
 
@@ -85,4 +85,30 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE LUAI_MAXSTACK=${CONFIG_LUA_M
 
 集成人员已完成写入与独立摘要校验。该次启动测得 Home 2.500 s、Ready 3.180 s；挂载前 DMA 内存 free 为 119,063 bytes、largest 为 102,400 bytes，观察窗口内未见 panic 或 WDT。该证据覆盖此次启动与写入一致性，交互和其他外设的分项结果见 [开发交接](../../HANDOFF.md)。
 
-独立源码构建、Linux Actions 构建与实板验收分别留证；本轮结果不表示跨环境字节级可复现。首次源码导入提交与云端 CI 结果由集成人员在提交后补录。
+独立源码构建、Linux Actions 构建与实板验收分别留证；本轮结果不表示跨环境字节级可复现。
+
+## Linux Actions 构建与产物记录
+
+2026-12-06 首次公开导入提交为 [`a9b5cd0130bd5016a5b70663f60a6e884f6f83f8`](https://github.com/Baiqibushitouxiang/szpi-os/commit/a9b5cd0130bd5016a5b70663f60a6e884f6f83f8)。[首次 CI](https://github.com/Baiqibushitouxiang/szpi-os/actions/runs/47638887467) 已拉取容器并完成依赖配置，但容器内 Git 在锁文件检查时报告 `detected dubious ownership`。修复提交 [`de84458467fa8039bf7c3e57e6be07f54352163a`](https://github.com/Baiqibushitouxiang/szpi-os/commit/de84458467fa8039bf7c3e57e6be07f54352163a) 在 CI 和人工 Release 的容器步骤中，将精确的 `GITHUB_WORKSPACE` 加入 Git 全局 `safe.directory`，保留锁文件差异检查与只读权限。
+
+| 运行 | 分支 head | 实际检出及元数据 commit | 结果 |
+| --- | --- | --- | --- |
+| [push 47639271774](https://github.com/Baiqibushitouxiang/szpi-os/actions/runs/47639271774) | `de84458467fa8039bf7c3e57e6be07f54352163a` | `de84458467fa8039bf7c3e57e6be07f54352163a` | 成功 |
+| [PR 47639307444](https://github.com/Baiqibushitouxiang/szpi-os/actions/runs/47639307444) | `de84458467fa8039bf7c3e57e6be07f54352163a` | `f7343e3088ce89545431cccbc91d908aca530f0d` | 成功 |
+
+PR 检查使用 GitHub 生成的临时合并提交；它与主题分支 head 分别记录。以上 commit 来自各自下载的固件 artifact 中的 `build-meta.txt`，产物名称也使用该次实际 `github.sha`。后续文档变更的最终 head 检查以 [PR #1](https://github.com/Baiqibushitouxiang/szpi-os/pull/1) 的 checks 为准，不将历史运行移记为新提交的结果。
+
+推送运行日志确认容器 `espressif/idf:v6.1` 拉取 digest 为 `sha256:81893c71bb5e570088901f21def8684c25cd2a9020281bd01b843a7655edb18c`，ESP-IDF 为 `v6.1`，C / C++ 编译器为 GNU 15.2.0，目标为 `esp32s3`。Python 工具回归运行 74 项，1 项完整字体生成按门控跳过，其余通过；静态自检 12 项通过，完整编译、合并镜像与两个 artifact 上传步骤均成功。真实 LVGL 手势、桌面 C 主机测试及实板启动的证据来自前述本机验证，未在这两次 Actions 中重跑。
+
+两份构建元数据均记录 `handoff/sdkconfig.board-8078530f`、`SZPI_OPT_HOT_SOURCES: ON`，依赖锁 SHA-256 为 `90491caebeaefffdf0410623966bbbb5e78904a8ad0ca51bb4011a112faf38cb`，配置快照 SHA-256 为 `899af4e7f62cd9fe51c341c8456a59ab01e1bcdaa5e1abc7fbed03ba9a54a6fb`。
+
+已分别下载并执行 `sha256sum --check SHA256SUMS.txt`，两份合并镜像均通过，大小均为 6,526,048 bytes：
+
+| 固件 artifact | 镜像 SHA-256 |
+| --- | --- |
+| [push：15983895573](https://github.com/Baiqibushitouxiang/szpi-os/actions/runs/47639271774/artifacts/15983895573)，名称后缀 `de84458467fa8039bf7c3e57e6be07f54352163a` | `16b03b69fc50c850c615436b80aeb3fb5da73c005c28787ac265a415e0fb1d23` |
+| [PR：15983901348](https://github.com/Baiqibushitouxiang/szpi-os/actions/runs/47639307444/artifacts/15983901348)，名称后缀 `f7343e3088ce89545431cccbc91d908aca530f0d` | `0df68a32867ccb83d912cbf102bf17578cb80de91698f54a51218ee319e17a37` |
+
+每份固件 artifact 包含 `szpi-esp32s3.bin`、`build-meta.txt` 和 `SHA256SUMS.txt`。同次运行另有名称为 `szpi-os-debug-<实际检出 SHA>` 的 ELF / map artifact。Actions 产物有保留期限；正式 Release 需按人工流程从已合入的标签重新构建并独立留证。
+
+上述云端文件是包含 bootloader、分区表和 App 的合并镜像，元数据偏移为 `0x0`；尚未刷入实板。已验证启动的 `085de5a1` 是前述 6,460,512 bytes 的独立 factory App，偏移为 `0x10000`。云端编译与摘要校验不替代实板验收，也不改变现有日常版与回退点。

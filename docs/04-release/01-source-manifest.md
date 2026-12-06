@@ -1,6 +1,6 @@
 # 源码发布清单
 
-本清单用于冻结后的首次导入与后续 PR review。规则由根目录 [.gitignore](../../.gitignore) 落实，实际暂存内容仍需逐项复核。详细候选路径见 [source-files.txt](source-files.txt)；该快照应在并行改动冻结后重新生成。
+本清单用于冻结后的首次导入与后续 PR review。规则由根目录 [.gitignore](../../.gitignore) 落实，实际暂存内容仍需逐项复核。详细路径见 [source-files.txt](source-files.txt)。2026-12-06 首次导入 [`a9b5cd0130bd5016a5b70663f60a6e884f6f83f8`](https://github.com/Baiqibushitouxiang/szpi-os/commit/a9b5cd0130bd5016a5b70663f60a6e884f6f83f8) 共 417 项文件，清单文本 SHA-256 为 `d5cca22a6f28fa125f78a60bbb3dd5387c07ec36136d6eaa469a8e346b1409ce`。本次 CI 两行修复与发布记录补录未增删文件路径；后续新增或删除源码时同步更新该清单。
 
 ## 纳入源码仓库
 
