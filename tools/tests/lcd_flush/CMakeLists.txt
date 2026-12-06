@@ -4,13 +4,16 @@ enable_testing()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(LCD_SOURCE "${repo}/main/peripherals/src/periph_lcd.c" CACHE FILEPATH "待验证的 LCD 源文件")
+set_source_files_properties("${LCD_SOURCE}" PROPERTIES COMPILE_DEFINITIONS LCD_HOST_TRACE_COPY=1)
 foreach(header periph_common.h drv_common.h esp_log.h esp_check.h esp_lvgl_port.h
-        esp_lcd_panel_ops.h esp_lcd_panel_vendor.h esp_lcd_panel_commands.h esp_attr.h
-        esp_timer.h esp_err.h esp_system.h esp_camera.h lvgl.h esp_memory_utils.h esp_cache.h freertos/FreeRTOS.h freertos/task.h)
+        esp_lcd_panel_ops.h esp_lcd_panel_io.h esp_lcd_panel_vendor.h esp_lcd_panel_commands.h esp_attr.h
+        esp_timer.h esp_err.h esp_system.h esp_camera.h lvgl.h esp_memory_utils.h esp_cache.h
+        freertos/FreeRTOS.h freertos/task.h freertos/semphr.h)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/${header}" "#include \"lcd_host.h\"\n")
 endforeach()
 foreach(mode base final bench platform)
-    add_executable(flush_${mode} test_flush.c "${repo}/main/peripherals/src/periph_lcd.c"
+    add_executable(flush_${mode} test_flush.c "${LCD_SOURCE}"
         "${repo}/main/drivers/src/drv_st7789.c")
     target_include_directories(flush_${mode} PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}"
         "${repo}/main/peripherals/include")
@@ -38,3 +41,12 @@ foreach(fault enqueue recycle stall)
     add_test(NAME flush_bench_abort_${fault} COMMAND flush_bench ${fault})
     set_tests_properties(flush_bench_abort_${fault} PROPERTIES TIMEOUT 5)
 endforeach()
+option(LCD_PIPELINE_TESTS "验证逐笔完成回收，旧基线可关闭" ON)
+add_test(NAME flush_pipeline_model COMMAND flush_base pipeline)
+if(LCD_PIPELINE_TESTS)
+    foreach(mode base final bench platform)
+        add_test(NAME flush_completion_${mode} COMMAND flush_${mode} completion)
+        set_tests_properties(flush_completion_${mode} PROPERTIES TIMEOUT 5)
+    endforeach()
+endif()
+set_tests_properties(flush_pipeline_model PROPERTIES TIMEOUT 5)

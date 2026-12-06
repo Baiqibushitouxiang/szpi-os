@@ -17,8 +17,11 @@
 #include "esp_check.h"
 #include "esp_lvgl_port.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_io.h"
 #include "esp_attr.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include <string.h>
 #if defined(SZPI_DISPLAY_CHECK) || defined(SZPI_CAM_PRESENT_CHECK)
 #include <stdatomic.h>
@@ -27,7 +30,6 @@
 #include "esp_memory_utils.h"
 #include "esp_cache.h"
 #include "esp_system.h"
-#include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #endif
 
@@ -47,13 +49,34 @@ static esp_lcd_panel_io_handle_t s_io;
 static DMA_ATTR uint16_t s_transfer[DRV_LCD_H_RES * 8];
 static periph_lcd_stats_t s_stats;
 static bool s_transfer_pending;
+static StaticSemaphore_t s_transfer_done_storage;
+static SemaphoreHandle_t s_transfer_done;
+
+/* 每次 tx_color 最多使用 5120 字节，小于 SPI 的单笔上限，按序各归还一个完成令牌。
+ * 计数上限按整屏逐像素发送预留，也覆盖诊断路径；回收整个队列后才清掉余量。 */
+static bool IRAM_ATTR transfer_done_cb(esp_lcd_panel_io_handle_t io,
+                                     esp_lcd_panel_io_event_data_t *event, void *user)
+{
+    (void)io;
+    (void)event;
+    (void)user;
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_transfer_done, &woken);
+    /* 当前 SPI 驱动忽略回调返回值，在这里主动唤醒等待槽的 LVGL 任务。 */
+    if (woken == pdTRUE) portYIELD_FROM_ISR();
+    return woken == pdTRUE;
+}
 
 /* 回收失败时保留标记，下次刷新先回收，防止覆盖 SPI 仍在读取的数据。 */
 static esp_err_t wait_transfer(void)
 {
     if (!s_transfer_pending) return ESP_OK;
     esp_err_t err = esp_lcd_panel_io_tx_param(s_io, -1, NULL, 0);
-    if (err == ESP_OK) s_transfer_pending = false;
+    if (err == ESP_OK) {
+        s_transfer_pending = false;
+        /* SDK 已回收全部描述符，此后没有迟到的完成回调。 */
+        if (s_transfer_done) while (xSemaphoreTake(s_transfer_done, 0) == pdTRUE) {}
+    }
     return err;
 }
 
@@ -153,25 +176,32 @@ static esp_err_t flush_window(const lv_area_t *area, const uint8_t *pixels, uint
 
     size_t left = (size_t)lv_area_get_width(area) * lv_area_get_height(area) * sizeof(uint16_t);
     const size_t slot_bytes = full_slot || left <= sizeof(s_transfer) ? sizeof(s_transfer) : sizeof(s_transfer) / 2;
+    const unsigned slots = (unsigned)(sizeof(s_transfer) / slot_bytes);
+    unsigned sent = 0, reclaimed = 0;
     while (left) {
-        /* 第一段已入队时可复制第二段；两段都回收后再从头使用这块 DMA 内存。 */
-        for (size_t offset = 0; left && offset < sizeof(s_transfer); offset += slot_bytes) {
-            size_t bytes = left < slot_bytes ? left : slot_bytes;
-            uint8_t *slot = (uint8_t *)s_transfer + offset;
-            int64_t start = esp_timer_get_time();
-            memcpy(slot, pixels, bytes);
-            *copy_us += (uint32_t)(esp_timer_get_time() - start);
-            err = esp_lcd_panel_io_tx_color(s_io, -1, slot, bytes);
-            if (err != ESP_OK) break;
-            s_transfer_pending = true;
-            pixels += bytes;
-            left -= bytes;
+        if (sent - reclaimed == slots) {
+            /* FIFO 中最早的一笔完成后，仅复用它的槽，保留另一笔正在进行的 DMA。 */
+            if (xSemaphoreTake(s_transfer_done, pdMS_TO_TICKS(1000)) != pdTRUE) {
+                err = ESP_ERR_TIMEOUT;
+                break;
+            }
+            ++reclaimed;
         }
-        esp_err_t drained = wait_transfer();
-        if (err != ESP_OK) return err;
-        if (drained != ESP_OK) return drained;
+        size_t bytes = left < slot_bytes ? left : slot_bytes;
+        uint8_t *slot = (uint8_t *)s_transfer + (sent % slots) * slot_bytes;
+        int64_t start = esp_timer_get_time();
+        memcpy(slot, pixels, bytes);
+        *copy_us += (uint32_t)(esp_timer_get_time() - start);
+        err = esp_lcd_panel_io_tx_color(s_io, -1, slot, bytes);
+        if (err != ESP_OK) break;
+        s_transfer_pending = true;
+        ++sent;
+        pixels += bytes;
+        left -= bytes;
     }
-    return ESP_OK;
+    /* 错误和超时也先回收；失败时保留 pending，后续刷新不得覆盖 DMA 缓冲。 */
+    esp_err_t drained = wait_transfer();
+    return drained == ESP_OK ? err : drained;
 }
 
 #ifdef SZPI_PLATFORM_CHECK
@@ -342,6 +372,11 @@ esp_err_t periph_lcd_init(void)
     s_io = io;
     /* 清屏 DMA 必须在注册 LVGL 完成回调前结束，避免它误归还第一帧。 */
     ESP_RETURN_ON_ERROR(periph_lcd_clear(), TAG, "panel clear failed");
+    if (!s_transfer_done) {
+        s_transfer_done = xSemaphoreCreateCountingStatic(DRV_LCD_H_RES * DRV_LCD_V_RES, 0,
+                                                        &s_transfer_done_storage);
+        if (!s_transfer_done) return ESP_ERR_NO_MEM;
+    }
 
     /* 每个失效矩形先画完整，再由 SPI 连续传输；小区域刷新仍只传变化的像素。 */
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
@@ -379,7 +414,7 @@ esp_err_t periph_lcd_init(void)
         return ESP_ERR_NO_MEM;
     }
     /* 分段完成不代表整个 LVGL 矩形完成，由 flush 回调在最后统一归还。 */
-    const esp_lcd_panel_io_callbacks_t callbacks = {0};
+    const esp_lcd_panel_io_callbacks_t callbacks = {.on_color_trans_done = transfer_done_cb};
 #ifdef SZPI_DISPLAY_EXPERIMENTAL_DIRECT
     const esp_timer_create_args_t timer_args = {.callback = direct_timeout, .name = "lcd_direct"};
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &s_direct_timer));

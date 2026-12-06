@@ -6,10 +6,21 @@
 #include <setjmp.h>
 #include <string.h>
 
+#ifdef SZPI_PLATFORM_CHECK
+esp_err_t szpi_lcd_screen_load_config(unsigned rows, bool bottom_first, bool full_slot);
+#endif
+
 static _Alignas(64) uint8_t source[320 * 240 * 2 + 64];
 static uint8_t received[320 * 240 * 2];
-static struct { const uint8_t *p; size_t size; } pending[10];
+static struct { const uint8_t *p; size_t size; uint64_t done_us; } pending[10];
 static size_t used, count;
+/* 虚拟时钟只量化调度空隙；复制与 SPI 耗时均为明确输入，未模拟板上耗时。 */
+static bool model;
+static unsigned copy_cost_us, drains;
+static uint64_t now_us, wire_idle_us, last_done_us;
+static bool immediate_irq, batch_irq, drop_irq, force_timeout, waiting;
+static unsigned deferred_irqs, irq_count, yields, copied;
+static void advance(uint64_t delta);
 static unsigned ready, colors, windows, bitmap_calls, stage, direct_chunks;
 static unsigned fail_at, fail_wait;
 static bool boot = true, dma_ok = true;
@@ -105,13 +116,14 @@ bool esp_ptr_external_ram(const void *p)
 }
 bool esp_ptr_dma_ext_capable(const void *p) { return dma_ok && esp_ptr_external_ram(p); }
 size_t esp_cache_get_line_size_by_addr(const void *p) { (void)p; return 64; }
-int64_t esp_timer_get_time(void) { static int64_t ticks; return ++ticks; }
+int64_t esp_timer_get_time(void) { static int64_t ticks; return model ? (int64_t)now_us : ++ticks; }
 void lv_display_set_flush_cb(lv_display_t *d, flush_cb_t cb) { (void)d; flush = cb; }
 void lv_display_flush_ready(lv_display_t *d) { (void)d; ++ready; }
 
 static void consume(void)
 {
     assert(count);
+    if (model && now_us < pending[0].done_us) now_us = pending[0].done_us;
     if (boot) {
         assert(gram_pos + pending[0].size <= sizeof(received) && pending[0].p == boot_source);
         memcpy(gram + 1 + gram_pos, pending[0].p, pending[0].size);
@@ -123,7 +135,69 @@ static void consume(void)
     }
     --count;
     memmove(pending, pending + 1, count * sizeof(*pending));
-    if (callbacks.on_color_trans_done) callbacks.on_color_trans_done((void *)1, NULL, NULL);
+    if (callbacks.on_color_trans_done && !drop_irq) {
+        ++deferred_irqs;
+        if (!batch_irq || !count) {
+            while (deferred_irqs) {
+                --deferred_irqs;
+                ++irq_count;
+                callbacks.on_color_trans_done((void *)1, NULL, NULL);
+            }
+        }
+    }
+}
+
+SemaphoreHandle_t xSemaphoreCreateCountingStatic(unsigned maximum, unsigned initial, StaticSemaphore_t *storage)
+{
+    assert(maximum && initial <= maximum && storage);
+    storage->count = initial;
+    storage->maximum = maximum;
+    return storage;
+}
+
+BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t semaphore, BaseType_t *woken)
+{
+    assert(semaphore && semaphore->count < semaphore->maximum);
+    ++semaphore->count;
+    *woken = waiting ? pdTRUE : pdFALSE;
+    return pdTRUE;
+}
+
+BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, unsigned ticks)
+{
+    assert(semaphore);
+    if (ticks && force_timeout) return pdFALSE;
+    if (ticks && !semaphore->count) {
+        waiting = true;
+        while (count && !semaphore->count) consume();
+        waiting = false;
+    }
+    if (!semaphore->count) return pdFALSE;
+    --semaphore->count;
+    return pdTRUE;
+}
+
+void lcd_host_yield(void) { assert(waiting); ++yields; }
+
+static void advance(uint64_t delta)
+{
+    const uint64_t end = now_us + delta;
+    while (count && pending[0].done_us <= end) consume();
+    now_us = end;
+}
+
+void *lcd_host_copy(void *dst, const void *src, size_t bytes)
+{
+    ++copied;
+    if (model) advance(0);
+    const uintptr_t begin = (uintptr_t)dst, end = begin + bytes;
+    /* 即便 SPI 在 memcpy 内结束，进入复制时也必须已经归还目标槽。 */
+    for (size_t i = 0; i < count; ++i) {
+        const uintptr_t dma_begin = (uintptr_t)pending[i].p;
+        assert(end <= dma_begin || begin >= dma_begin + pending[i].size);
+    }
+    if (model) advance(((uint64_t)bytes * copy_cost_us + 2559) / 2560);
+    return memcpy(dst, src, bytes);
 }
 
 void vTaskDelay(unsigned t) { assert(t && count); consume(); }
@@ -147,8 +221,16 @@ esp_err_t esp_lcd_panel_io_tx_color(void *io, int cmd, const void *data, size_t 
         assert(((uintptr_t)data % 64) == 0 && len % 64 == 0 && len <= 4092);
         ++direct_chunks;
     }
+    if (model) {
+        advance(0);
+        const uint64_t start = count ? pending[count - 1].done_us : now_us;
+        if (!count && colors > 1) wire_idle_us += start - last_done_us;
+        pending[count].done_us = start + (len + 9) / 10;
+        last_done_us = pending[count].done_us;
+    }
     pending[count].p = data;
     pending[count++].size = len;
+    if (immediate_irq) consume();
     return ESP_OK;
 }
 
@@ -157,6 +239,7 @@ esp_err_t esp_lcd_panel_io_tx_param(void *io, int cmd, const void *data, size_t 
     (void)io;
     if (cmd == -1) {
         assert(!data && !len);
+        if (model) ++drains;
         if (fail_wait) { --fail_wait; return ESP_FAIL; }
         while (count) consume();
         return ESP_OK;
@@ -165,6 +248,7 @@ esp_err_t esp_lcd_panel_io_tx_param(void *io, int cmd, const void *data, size_t 
     const uint8_t *p = data;
     if (cmd == LCD_CMD_CASET || cmd == LCD_CMD_RASET) {
         bool x = cmd == LCD_CMD_CASET;
+        if (x && !boot) used = 0;
         if (boot && x && reject_window) return ESP_FAIL;
         assert(len == 4 && stage == (x ? 0u : 1u));
         assert((p[0] * 256 + p[1]) == (x ? rect.x1 : rect.y1));
@@ -260,7 +344,83 @@ int main(int argc, char **argv)
     assert(periph_lcd_init() == ESP_OK && colors == 30 && handoffs == 1);
     boot = false;
     const lv_area_t full = {0,0,319,239}, odd = {257,20,287,190}, single = {319,239,319,239};
-    assert(!callbacks.on_color_trans_done);
+    if (argc == 2 && !strcmp(argv[1], "pipeline")) {
+        static const unsigned costs[] = {0, 8, 32, 64, 128, 384};
+        model = true;
+        for (size_t i = 0; i < sizeof(costs) / sizeof(costs[0]); ++i) {
+            copy_cost_us = costs[i];
+            now_us = wire_idle_us = last_done_us = drains = 0;
+            run(full, 0, true);
+            printf("MODEL copy_2560_us=%u elapsed_us=%llu wire_idle_us=%llu drains=%u chunks=%u\n",
+                   copy_cost_us, (unsigned long long)now_us, (unsigned long long)wire_idle_us, drains, colors);
+        }
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "completion")) {
+        assert(callbacks.on_color_trans_done);
+        static const lv_area_t boundaries[] = {
+            {0, 0, 318, 3}, {0, 0, 319, 3}, {0, 0, 60, 20},
+            {0, 0, 254, 9}, {0, 0, 319, 7}, {0, 0, 12, 196}
+        };
+        for (unsigned mode = 0; mode < 3; ++mode) {
+            immediate_irq = mode == 1;
+            batch_irq = mode == 2;
+            unsigned before = irq_count;
+            run(full, 0, true);
+            assert(irq_count - before == 60 && !deferred_irqs);
+            run(odd, 0, true);
+            run(single, 0, true);
+            for (size_t i = 0; i < sizeof(boundaries) / sizeof(boundaries[0]); ++i)
+                run(boundaries[i], 0, true);
+#ifdef SZPI_PLATFORM_CHECK
+            assert(szpi_lcd_screen_load_config(0, false, true) == ESP_OK);
+            run(full, 0, true);
+            assert(colors == 30);
+            assert(szpi_lcd_screen_load_config(0, false, false) == ESP_OK);
+#endif
+        }
+        immediate_irq = batch_irq = false;
+        static const unsigned failures[] = {1, 2, 9, 10, 11, 59, 60};
+        for (size_t i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i) {
+            fail_at = failures[i];
+            unsigned before = periph_lcd_get_stats().failures;
+            run(full, 0, false);
+            assert(!count && periph_lcd_get_stats().failures == before + 1);
+            fail_at = 0;
+            run(full, 0, true);
+        }
+        /* 超时只放弃本矩形，SDK 回收后仍能恢复；不提前复用未归还的槽。 */
+        drop_irq = true;
+        unsigned before = periph_lcd_get_stats().failures;
+        run(full, 0, false);
+        assert(!count && periph_lcd_get_stats().failures == before + 1);
+        drop_irq = false;
+        run(full, 0, true);
+        /* 超时且回收失败时，两个槽仍在 DMA 中，后续失败也不得复制或重新排队。 */
+        force_timeout = true;
+        fail_wait = 2;
+        before = periph_lcd_get_stats().failures;
+        unsigned copies_before = copied;
+        run(full, 0, false);
+        assert(count == 2 && colors == 2 && copied == copies_before + 2);
+        assert(periph_lcd_get_stats().failures == before + 1);
+        copies_before = copied;
+        force_timeout = false;
+        run(single, 0, false);
+        assert(count == 2 && !colors && copied == copies_before);
+        assert(periph_lcd_get_stats().failures == before + 2);
+        run(full, 0, true);
+        /* 最后的回收失败也保留 DMA，SDK 确认回收后才能开始下一帧。 */
+        fail_wait = 2;
+        run(full, 0, false);
+        assert(count == 2);
+        copies_before = copied;
+        run(full, 0, false);
+        assert(count == 2 && !colors && copied == copies_before);
+        run(full, 0, true);
+        assert(!count && yields);
+        return 0;
+    }
 #ifdef SZPI_DISPLAY_EXPERIMENTAL_DIRECT
     assert(io_direct && draw_dma);
     if (argc == 2) {
