@@ -4,8 +4,25 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
+
+void *lcd_host_copy(void *dst, const void *src, size_t bytes);
+#ifdef LCD_HOST_TRACE_COPY
+#define memcpy lcd_host_copy
+#endif
 
 typedef int esp_err_t;
+typedef int BaseType_t;
+typedef struct { unsigned count, maximum; } StaticSemaphore_t;
+typedef StaticSemaphore_t *SemaphoreHandle_t;
+#define pdFALSE 0
+#define pdTRUE 1
+#define pdMS_TO_TICKS(ms) (ms)
+#define portYIELD_FROM_ISR() lcd_host_yield()
+SemaphoreHandle_t xSemaphoreCreateCountingStatic(unsigned maximum, unsigned initial, StaticSemaphore_t *storage);
+BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t semaphore, BaseType_t *woken);
+BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, unsigned ticks);
+void lcd_host_yield(void);
 enum { ESP_OK, ESP_FAIL, ESP_ERR_INVALID_ARG, ESP_ERR_INVALID_STATE, ESP_ERR_NO_MEM,
        ESP_ERR_NOT_SUPPORTED, ESP_ERR_TIMEOUT, ESP_ERR_INVALID_SIZE };
 typedef struct { int x1, y1, x2, y2; } lv_area_t;
