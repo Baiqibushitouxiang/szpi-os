@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.22)
+project(music_lifecycle_host LANGUAGES C CXX)
+enable_testing()
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(LVGL_SOURCE_DIR "${repo}/managed_components/lvgl__lvgl" CACHE PATH "LVGL 9 source tree")
+set(MUSIC_SOURCE "${repo}/main/apps/app_music/app_music.c" CACHE FILEPATH "Music source under test")
+if(HOST_LVGL_LIBRARY)
+    add_library(lvgl STATIC IMPORTED)
+    set_target_properties(lvgl PROPERTIES IMPORTED_LOCATION "${HOST_LVGL_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${LVGL_SOURCE_DIR};${LVGL_SOURCE_DIR}/include")
+else()
+    set(LV_CONF_SKIP ON CACHE BOOL "")
+    set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "")
+    set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "")
+    set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "")
+    add_subdirectory("${LVGL_SOURCE_DIR}" lvgl EXCLUDE_FROM_ALL)
+    target_compile_definitions(lvgl PRIVATE LV_USE_SNAPSHOT=1 LV_USE_STDLIB_MALLOC=LV_STDLIB_CLIB)
+endif()
+add_executable(music_lifecycle test.c "${repo}/main/framework/src/fw_app_mgr.c"
+    "${repo}/main/framework/src/fw_ui.c" "${repo}/main/framework/src/fw_window.c")
+target_include_directories(music_lifecycle PRIVATE . "${repo}/tools/tests/home_capacity"
+    "${repo}/main/apps/app_music" "${repo}/main/apps/include"
+    "${repo}/main/framework/include" "${repo}/main/services/include")
+target_link_libraries(music_lifecycle PRIVATE lvgl)
+option(MUSIC_EXPECT_BASELINE "Expect duplicate loads in the frozen baseline" OFF)
+target_compile_definitions(music_lifecycle PRIVATE LV_CONF_SKIP LV_USE_SNAPSHOT=1
+    LV_USE_STDLIB_MALLOC=LV_STDLIB_CLIB HOME_PACKAGE_HOST=1 MUSIC_SOURCE="${MUSIC_SOURCE}"
+    MUSIC_EXPECT_BASELINE=$<BOOL:${MUSIC_EXPECT_BASELINE}>)
+if(MSVC)
+    target_compile_options(music_lifecycle PRIVATE /utf-8 "/FI${CMAKE_CURRENT_SOURCE_DIR}/host_compat.h")
+else()
+    target_compile_options(music_lifecycle PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/host_compat.h")
+endif()
+foreach(scenario theme theme-no-path hidden-theme hidden-theme-no-path inactive-theme scan-failure
+        resume replay failed-navigation controls pending-exit empty oom limit create)
+    add_test(NAME music_${scenario} COMMAND music_lifecycle ${scenario})
+    set_tests_properties(music_${scenario} PROPERTIES TIMEOUT 30)
+endforeach()

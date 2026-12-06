@@ -521,22 +521,23 @@ static void *music_on_create(void)
 
     lvgl_port_unlock();
 
-    /* 界面建好后填内容：扫库，再处理文件管理传来的 path= */
-    scan();
-    play_external();
-
+    /* 创建阶段只建界面，首次显示与重建后的内容由启动钩子加载。 */
     s_timer = lv_timer_create(timer_cb, 500, NULL);
+    if (s_timer != NULL) lv_timer_pause(s_timer);
 
     ESP_LOGI(TAG, "created");
     return s_root;
 }
 
-/* 首次创建后与"从返回栈回来"（on_resume）：桌面用主页键回来时 on_start 也会跟着来 */
+/* 首次显示和重新进前台都加载一次；两个钩子共用入口，框架合并同轮调用。 */
 static void music_on_start(void *ctx)
 {
     (void)ctx;
 
     if (s_timer != NULL) lv_timer_resume(s_timer);
+    scan();
+    /* 保留每次恢复时重播 path= 的语义，包括反复打开同一首歌。 */
+    play_external();
     refresh_status();
 }
 
@@ -562,17 +563,6 @@ static void music_on_pause(void *ctx)
     s_items = NULL;
     s_paths_cap = s_count = 0;
     s_mark_idx = -1;
-}
-
-/* 重新进前台：重扫曲库，并播放文件管理刚点的那首（参数只在这里处理，
- * on_create 管首次创建）—— 这样反复点同一首歌每次都会重新播 */
-static void music_on_resume(void *ctx)
-{
-    (void)ctx;
-
-    if (s_timer != NULL) lv_timer_resume(s_timer);
-    scan();
-    play_external();
 }
 
 static void music_on_destroy(void *ctx)
@@ -615,6 +605,6 @@ const fw_app_desc_t app_music_desc = {
     .on_create = music_on_create,
     .on_start = music_on_start,
     .on_pause = music_on_pause,
-    .on_resume = music_on_resume,
+    .on_resume = music_on_start,
     .on_destroy = music_on_destroy,
 };
