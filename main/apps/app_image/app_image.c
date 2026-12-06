@@ -386,16 +386,16 @@ static uint8_t *load_bmp(const char *path, int32_t *out_w, int32_t *out_h)
         return NULL;
     }
 
-    bool ok = true;
-    for (int32_t y = 0; y < h; y++) {
-        const uint32_t src_y = (raw_h < 0) ? (uint32_t)y : (uint32_t)(h - 1 - y);
-        if (lv_fs_seek(&f, data_off + row_size * src_y, LV_FS_SEEK_SET) != LV_FS_RES_OK ||
-            lv_fs_read(&f, row, row_size, &rn) != LV_FS_RES_OK || rn != row_size) {
+    /* 文件行顺序读取，只定位一次；上下方向在输出缓冲中映射，避免逐行反向 seek。 */
+    bool ok = (lv_fs_seek(&f, data_off, LV_FS_SEEK_SET) == LV_FS_RES_OK);
+    for (int32_t y = 0; ok && y < h; y++) {
+        if (lv_fs_read(&f, row, row_size, &rn) != LV_FS_RES_OK || rn != row_size) {
             ok = false;
             break;
         }
 
-        uint16_t *dst = (uint16_t *)pixels + (size_t)y * (size_t)w;
+        const int32_t dst_y = (raw_h < 0) ? y : h - 1 - y;
+        uint16_t *dst = (uint16_t *)pixels + (size_t)dst_y * (size_t)w;
         for (int32_t x = 0; x < w; x++) {
             const uint8_t *p = row + (size_t)x * step;
             dst[x] = (uint16_t)(((uint16_t)(p[2] & 0xF8) << 8) |
