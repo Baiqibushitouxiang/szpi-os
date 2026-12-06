@@ -78,6 +78,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           source "$IDF_PATH/export.sh"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           test "$(python tools/bump_version.py --show)" = "$RELEASE_TAG"
           mkdir -p build/release
           cp handoff/sdkconfig.board-8078530f build/release/sdkconfig

@@ -35,6 +35,7 @@ jobs:
       - name: 从锁文件还原依赖并配置实板基线
         run: |
           source "$IDF_PATH/export.sh"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir -p build/ci
           cp handoff/sdkconfig.board-8078530f build/ci/sdkconfig
           idf.py -B build/ci -D SDKCONFIG="$PWD/build/ci/sdkconfig" -D SZPI_OPT_HOT_SOURCES=ON reconfigure
