@@ -1,10 +1,10 @@
 # 主题分支、PR、review 与合并
 
-所有优化以用户明确指定的 GitHub 仓库为目标，保留现有仓库历史与上游来源。开发、测试和合并以同一个最终 head 提交为依据。首次发布前的仓库确认与 CI 调整见 [发布准备](00-release-readiness.md)。
+所有优化以用户明确指定的 GitHub 仓库为目标，保留现有仓库历史与上游来源。开发、测试和合并以同一个最终 head 提交为依据。外部贡献者使用 fork → 主题分支 → PR，公开问题通过 [Issues](https://github.com/Baiqibushitouxiang/szpi-os/issues) 反馈。代码审查和合并由用户维护者人工控制；代理可准备修改、测试材料和回复，代理检查不代替维护者放行，不自动 approve 或 merge，也不为贡献者添加 collaborator 写权限。首次发布前的仓库确认与 CI 调整见 [发布准备](00-release-readiness.md)。
 
 ## 分支与首次导入
 
-有远程历史时，先获取真实默认分支，在独立克隆目录或 worktree 中创建主题分支。没有 Git 元数据的源码目录先完成发布清单与内容冻结，再导入目标仓库的主题分支。空仓库是否需要初始导入，由用户明确指定目标后处理。
+外部贡献者先在 GitHub fork 仓库，在自己的 fork 中创建主题分支并推送，再向公开仓库的 `main` 提交 PR；不直接推送上游 `main`。维护者在已有工作副本中先获取真实默认分支，在独立克隆目录或 worktree 中创建主题分支。没有 Git 元数据的源码目录先完成发布清单与内容冻结，再导入目标仓库的主题分支。
 
 ```powershell
 gh repo view OWNER/REPO --json nameWithOwner,defaultBranchRef,viewerPermission
@@ -69,7 +69,7 @@ rebase 或冲突解决会改变被审查内容，旧的测试与 review 记录�
 
 ## 最终合并与回查
 
-确认 PR checks、review、分支规则与最终提交一致后，使用仓库允许的合并方式。以下示例使用 merge commit，并锁定审查过的 head：
+用户维护者完成人工 review 后，再确认 PR checks、分支规则与最终提交一致，并使用仓库允许的合并方式。下面命令仅供维护者主动执行；代理任务完成不触发合并。示例使用 merge commit，并锁定审查过的 head：
 
 ```powershell
 gh pr checks PR_NUMBER --repo OWNER/REPO
@@ -79,4 +79,4 @@ gh pr merge PR_NUMBER --repo OWNER/REPO --merge --match-head-commit REVIEWED_HEA
 
 仓库要求 squash 或 rebase merge 时，使用相应方式并仍锁定最终 head。合并后回查远程默认分支、PR 状态与合并提交；记录发布标记和固件验收边界，再清理已合并的主题分支。发现新问题时新建修复 PR，保留可追溯历史。
 
-发布工作流只消费已合并、已核实的提交，构建固件并上传资产。版本号变化走独立可审查提交；自动化不将构建缓存或固件回写共享主分支。
+发布工作流只消费已合并、已核实的提交，构建固件并上传资产。初版 `v1.0.0` 已获发布授权；执行标签和正式 Release 前，仍须等待用户人工审查并实际合并本次 PR，查询并确认远端同名 tag / Release 不存在。正式发布使用 `publish=true`、`prerelease=false`，保留工作流对默认分支祖先、源码版本和附件摘要的核验。版本号变化走独立可审查提交；自动化不将构建缓存或固件回写共享主分支。

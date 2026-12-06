@@ -304,3 +304,11 @@ Toast 限定在状态栏区域，根对象和标签透传触摸，新的提示�
 最终 factory 镜像为 `085de5a1`，6,460,512 字节，SHA-256 `085de5a14e1df48566a162318d39edbdb99a65e8c9265530908ac01c2d430be7`，已归档对应 ELF 和 map。已核对同板 MAC、16 MB Flash、原分区表及旧 factory 镜像，仅写 `0x10000` factory App，独立 verify-flash 摘要一致。Home 在启动日志 2.500 s 出现，Ready 为 3.180 s；内置卷挂载前内部 DMA 空闲 119,063 字节、最大连续块 102,400 字节。监听至 Ready 后约 3 秒，未见 panic、断言或看门狗触发；不据此宣称长期稳定或实体手势已验收。此前 `c7ed4e5f` 归档未上板，已由本修复版本替代。回退点为 `8078530f`，用户卷、NVS、引导与分区表未写入。
 
 [实板启动](../../../../backups/gesture-final-uart.log) · [烧录与独立核验](../../../../backups/gesture-final-uart.flash.log) · [手势主机回归](../../../../backups/gesture-host-system/run.log) · [桌面主机回归](../../../../backups/gesture-host-home/run.log) · [最终固件](../../../../backups/szpi-gesture-085de5a1.bin) · [调试符号](../../../../backups/szpi-gesture-085de5a1.elf)。上述工作区外的实测日志和镜像不随公开源码分发，源码中的回归入口保留。
+
+### 公开源码首次导入与云端 CI（2026-12-06）
+
+417 项冻结文件已导入 [公开仓库](https://github.com/Baiqibushitouxiang/szpi-os)，首次提交为 `a9b5cd0130bd5016a5b70663f60a6e884f6f83f8`。首次 Actions 在容器的 Git 所有权检查处失败；`de84458467fa8039bf7c3e57e6be07f54352163a` 仅在两份工作流中加入精确 workspace 的 `safe.directory`，保持锁文件差异检查与只读 CI 权限。
+
+[推送 CI 47639271774](https://github.com/Baiqibushitouxiang/szpi-os/actions/runs/47639271774) 与 [PR CI 47639307444](https://github.com/Baiqibushitouxiang/szpi-os/actions/runs/47639307444) 均成功。推送实际构建 `de84458`，PR 实际构建临时合并 SHA `f7343e3088ce89545431cccbc91d908aca530f0d`；各自下载元数据和镜像摘要核验通过。Linux ESP-IDF v6.1 / GCC 15.2.0 下，依赖锁保持不变，Python 74 项中跳过门控字体生成 1 项、其余通过，静态检查 12 项、编译、合并镜像和 artifact 上传通过。
+
+云端产物为 `0x0` 合并镜像，未上板；当前实板仍是此前核验的 `0x10000` factory App `085de5a1`。本次工作只修复 CI 与补录证据，未修改设备端源码。镜像完整摘要、容器 digest、配置哈希和后续固定 head 的检查口径见 [依赖与云端构建基线](../04-release/02-dependency-baseline.md#linux-actions-构建与产物记录)。

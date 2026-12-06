@@ -8,7 +8,7 @@
 
 - 本机工程根目录：`D:/Code/xiaozhi/szpi-os/szpi-esp32s3-1.0.0`。在新软件打开这个目录，不要打开旧的小智固件或后端。ZIP 解压后打开同名工程子目录。
 - 先读 [AGENTS.md](AGENTS.md)、[优化 SPEC](docs/03-design/05-optimization-spec.md)、[模块分层](docs/02-architecture/01-layer-design.md) 和 [硬件规格](docs/01-requirements/01-hardware-spec.md)。旧工作区顶层的小智交接不是本工程的说明。
-- 公开源码仓库：[Baiqibushitouxiang/szpi-os](https://github.com/Baiqibushitouxiang/szpi-os)。首次导入基线已完成本地清洁构建与集成启动验收；后续按 [分支与 PR 流程](docs/04-release/03-contribution-flow.md) 开发。设备备份、生成目录和凭据留在本机，ZIP 解压使用独立目录。
+- 公开源码仓库：[Baiqibushitouxiang/szpi-os](https://github.com/Baiqibushitouxiang/szpi-os)。首次导入提交 [`a9b5cd0`](https://github.com/Baiqibushitouxiang/szpi-os/commit/a9b5cd0130bd5016a5b70663f60a6e884f6f83f8) 包含 417 项发布文件；本地清洁构建与集成启动验收通过。容器 Git 所有权修复 `de84458` 的推送和 PR 云端 CI 均通过，产物来源、临时合并 SHA 和校验值见 [云端构建记录](docs/04-release/02-dependency-baseline.md#linux-actions-构建与产物记录)。后续按 [分支与 PR 流程](docs/04-release/03-contribution-flow.md) 开发。设备备份、生成目录和凭据留在本机，ZIP 解压使用独立目录。
 
 ## 已验收的基线
 

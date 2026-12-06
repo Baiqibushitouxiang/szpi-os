@@ -4,7 +4,7 @@
 
 ## 准备状态
 
-2026-12-06 已整理源码范围、核对 GitHub 身份，并按用户指定创建公开空仓库 [Baiqibushitouxiang/szpi-os](https://github.com/Baiqibushitouxiang/szpi-os)。416 项候选源码的独立副本已在不复制托管组件与构建缓存的条件下完成还原和构建，锁文件保持一致；最后交互修复也已同步重建并完成实板写入、独立摘要和启动验证。当前发布清单已补入字体许可，交由集成人员进行首次源码导入与云端 CI 验证。
+2026-12-06 已将 417 项冻结源码首次导入公开仓库 [Baiqibushitouxiang/szpi-os](https://github.com/Baiqibushitouxiang/szpi-os)，导入提交为 [`a9b5cd0130bd5016a5b70663f60a6e884f6f83f8`](https://github.com/Baiqibushitouxiang/szpi-os/commit/a9b5cd0130bd5016a5b70663f60a6e884f6f83f8)。独立源码副本已完成依赖还原与构建，最终 `085de5a1` 已完成实板写入、独立摘要和启动验证。容器 Git 所有权修复提交 [`de84458467fa8039bf7c3e57e6be07f54352163a`](https://github.com/Baiqibushitouxiang/szpi-os/commit/de84458467fa8039bf7c3e57e6be07f54352163a) 的推送与 PR 两次云端 CI 均通过；构建来源、摘要和验收边界见 [云端构建记录](02-dependency-baseline.md#linux-actions-构建与产物记录)。
 
 | 项目 | 当前状态 | 放行条件 |
 | --- | --- | --- |
@@ -12,11 +12,11 @@
 | 源码与忽略规则 | 已整理 | 按 [发布清单](01-source-manifest.md) 检查实际暂存内容 |
 | 组件基线 | 原始校验与独立还原构建通过 | 最终交互修复已同步复测，保留锁文件哈希 |
 | SDK 基线 | 29 仓原始内容审计通过 | 记录 SDK commit、工具链及缺失示例链接边界 |
-| 目录 App、交互与文档集成 | 生产源码已冻结并通过主机测试 | 首次导入前复核实际暂存 diff |
-| 无硬件检查 | 主机回归和两份本机构建通过 | 云端 CI 在首次推送后验证 |
+| 目录 App、交互与文档集成 | 生产源码已冻结并通过主机测试 | 后续优化各走独立 PR，保留固定 head 的检查结果 |
+| 无硬件检查 | 主机回归、本机清洁构建和两次云端 CI 通过 | 最终待合并 head 的 checks 单独复核 |
 | 实板行为 | 最终固件写入、摘要与启动通过 | 继续按交接记录各外设与交互的验收边界 |
-| GitHub 仓库与登录 | 公开空仓库已创建 | 发布时再次核对账户权限和仓库 |
-| 自动发布流程 | 已重写并核验 Bash 步骤 | CI 仅构建与上传 artifact，人工 Release 不改写主分支 |
+| GitHub 仓库与登录 | 417 项源码已导入公开仓库 | 合并与发布由维护者按 PR 流程执行 |
+| 自动发布流程 | CI 已真实构建并上传 artifact | 人工 Release 流程尚未触发，不作为已验证发布结果 |
 
 历史日常基线、回退固件和已完成的硬件实验见 [开发交接](../../HANDOFF.md)。本次源码准备不改变硬件状态。
 
