@@ -227,6 +227,14 @@ static void failures(void)
         }
         rejected();
     }
+#if EXPECT_SEQUENTIAL
+    /* 旧基线会在有符号取负时触发未定义行为，此反例仅检查当前实现。 */
+    reset(); make_bmp(1, 1, 24, true, 54);
+    assert(input_size == 58);
+    wr32(input + 22, (uint32_t)INT32_MIN);
+    rejected();
+    assert(reads == 1 && seeks == 0 && allocs == 0);
+#endif
 }
 int main(int argc, char **argv)
 {
@@ -243,6 +251,7 @@ int main(int argc, char **argv)
     success("one_pixel", 1, 1, 24, true, 54);
     success("max_width", 4096, 1, 24, false, 54);
     success("max_height", 1, 4096, 24, false, 54);
+    success("max_height_top", 1, 4096, 24, true, 54);
     success("max_pixels", 1280, 960, 24, false, 54);
     failures();
     /* 重复打开、交还像素缓冲：每轮退出点文件句柄及追踪分配为零。 */
@@ -256,6 +265,6 @@ int main(int argc, char **argv)
         ++cases;
     }
     free(input);
-    printf("],\"passed_cases\":%u,\"live_bytes\":%zu,\"live_files\":%u}\n", cases, live_bytes, live_files);
+    printf("],\"height_min_checked\":%s,\"passed_cases\":%u,\"live_bytes\":%zu,\"live_files\":%u}\n", EXPECT_SEQUENTIAL ? "true" : "false", cases, live_bytes, live_files);
     return 0;
 }
