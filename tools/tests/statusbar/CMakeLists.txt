@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.20)
+project(statusbar_test LANGUAGES C CXX)
+enable_testing()
+get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(LV_CONF_SKIP ON CACHE BOOL "")
+set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "")
+set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "")
+set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "")
+add_subdirectory("${repo}/managed_components/lvgl__lvgl" lvgl EXCLUDE_FROM_ALL)
+add_executable(statusbar_test statusbar_test.c "${repo}/main/framework/src/fw_statusbar.c"
+    "${repo}/main/framework/assets/fw_icons.c")
+target_include_directories(statusbar_test PRIVATE . ../home_capacity
+    "${repo}/main/framework/include" "${repo}/main/services/include")
+target_link_libraries(statusbar_test PRIVATE lvgl)
+if(MSVC)
+    target_compile_options(statusbar_test PRIVATE /utf-8)
+endif()
+add_test(NAME statusbar_idle_events COMMAND statusbar_test)

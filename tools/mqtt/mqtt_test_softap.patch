@@ -1,0 +1,40 @@
+--- a/main/apps/app_wifi/app_wifi.c
++++ b/main/apps/app_wifi/app_wifi.c
+@@ -22,2 +22,3 @@
+ #include "esp_log.h"
++#include "esp_random.h"
+ #include "freertos/FreeRTOS.h"
+@@ -489,8 +490,27 @@
+-    } else if (svc_net_prov_start(NULL, NULL) != ESP_OK) {
+-        fw_ui_toast("配网启动失败", 2000);
+     } else {
+-        char msg[72];
+-        snprintf(msg, sizeof(msg), "热点 %s，浏览器访问 192.168.4.1",
+-                 svc_identity_ap_ssid());
+-        fw_ui_toast(msg, 5000);
++        /* 专用测试固件：先启动射频，再从硬件随机源生成本次热点凭据。 */
++        if (svc_net_wifi_start(SVC_NET_MODE_STA) != ESP_OK) {
++            fw_ui_toast("Wi-Fi 启动失败", 2000);
++            return;
++        }
++        char ssid[24];
++        char psk[25];
++        unsigned char entropy[12];
++        const char hex[] = "0123456789abcdef";
++        snprintf(ssid, sizeof(ssid), "SZPI-MQ-%08x", (unsigned)esp_random());
++        esp_fill_random(entropy, sizeof(entropy));
++        for (size_t i = 0; i < sizeof(entropy); i++) {
++            psk[2 * i] = hex[entropy[i] >> 4];
++            psk[2 * i + 1] = hex[entropy[i] & 15];
++        }
++        psk[sizeof(psk) - 1] = '\0';
++        if (svc_net_prov_start(ssid, psk) != ESP_OK) {
++            fw_ui_toast("测试热点启动失败", 2000);
++        } else {
++            char msg[80];
++            snprintf(msg, sizeof(msg), "%s\nWPA2 PSK\n%s", ssid, psk);
++            if (!fw_ui_dialog(NULL, "本次测试热点", msg, FW_DIALOG_BTN_OK, NULL, NULL)) {
++                svc_net_prov_stop();
++            }
++        }
+     }

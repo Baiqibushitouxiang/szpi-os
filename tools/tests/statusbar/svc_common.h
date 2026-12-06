@@ -1,0 +1,9 @@
+#pragma once
+#include "svc_time.h"
+#include "svc_net.h"
+#include "svc_bt.h"
+#include "svc_audio.h"
+#include "svc_camera.h"
+#include "svc_storage.h"
+#include "svc_event_bus.h"
+bool svc_bt_central_is_connected(void);

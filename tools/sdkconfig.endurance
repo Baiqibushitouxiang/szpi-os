@@ -1,0 +1,2 @@
+# 耐久测试复用 main 任务等待文件、显示和相机，无需另开内部任务栈。
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

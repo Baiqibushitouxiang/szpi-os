@@ -1,0 +1,154 @@
+-- @id loanbook
+-- @version 1
+-- @api 1
+-- @name 物品借还簿
+-- @perm file
+
+local id = "loanbook"
+-- 每个包独立运行。字段禁止制表和换行；序号与正文一起校验。
+local directory = "/sdcard/apps/" .. id .. "/"
+local rows, generation, active, locked = {}, 0, 0, false
+local function checksum(s)
+    local a, b = 1, 0
+    for i = 1, #s do
+        a = (a + s:byte(i)) % 65521
+        b = (b + a) % 65521
+    end
+    return a .. ":" .. b
+end
+local function slot(i) return "state" .. i .. ".dat" end
+local function restore()
+    local files = file.list(directory)
+    if not files then return "数据目录不可用，请检查安装或 TF 卡" end
+    local present, damaged = {}, false
+    for _, entry in ipairs(files) do present[entry.name:lower()] = true end
+    for i = 1, 2 do
+        if present[slot(i)] then
+            local raw = file.read(directory .. slot(i))
+            if not raw then return "数据读取失败，请重开检查" end
+            local sum, payload = raw:match("^([0-9]+:[0-9]+)\n(.*)$")
+            local seq, body
+            if sum and sum == checksum(payload) then
+                seq, body = payload:match("^" .. id .. "/1/(%d+)\n(.*)$")
+            end
+            seq = tonumber(seq)
+            if seq and seq > 0 and seq > generation then
+                local parsed = {}
+                for line in body:gmatch("([^\n]+)\n") do
+                    local record = {}
+                    for field in line:gmatch("[^\t]+") do record[#record+1] = field end
+                    parsed[#parsed+1] = record
+                end
+                rows, generation, active = parsed, seq, i
+            elseif not seq then
+                damaged = true
+            end
+        end
+    end
+    if damaged and active == 0 then return "存档损坏，已停止写入" end
+    if damaged then ui.toast("已恢复上次完整存档") end
+end
+local problem = restore()
+locked = problem ~= nil
+
+local function change(edit)
+    if locked then ui.toast(problem); return false end
+    local copy, lines = {}, {}
+    for i, row in ipairs(rows) do copy[i] = {table.unpack(row)} end
+    edit(copy)
+    for i, row in ipairs(copy) do lines[i] = table.concat(row, "\t") .. "\n" end
+    local payload = id .. "/1/" .. (generation+1) .. "\n" .. table.concat(lines)
+    if #payload > 48000 then ui.toast("存档已满"); return false end
+    local data = checksum(payload) .. "\n" .. payload
+    local target = active == 1 and 2 or 1
+    local path = directory .. slot(target)
+    if not file.write(path, data) or file.read(path) ~= data then
+        locked, problem = true, "保存未确认，请重开检查"
+        ui.toast(problem)
+        return false
+    end
+    rows, generation, active = copy, generation+1, target
+    return true
+end
+
+local title = "物品借还簿"
+local panel = ui.list(ui.page(), title)
+local function label(text) return ui.label(panel, text) end
+local function buttons(...)
+    local grid = ui.grid(panel, 3, 78, 32)
+    local items = {...}
+    for i = 1, #items, 2 do ui.button(grid, 78, 32, items[i], items[i+1]) end
+end
+local function clean(widget)
+    return (widget:get_text() or ""):match("^%s*(.-)%s*$")
+end
+local function name_ok(s)
+    local n = utf8.len(s)
+    return n and n >= 1 and n <= 12 and not s:find("%c")
+end
+local function move(i, step, n) return n > 0 and (i-1+step) % n+1 or 1 end
+
+local function today()
+    local t = sys.localtime()
+    return ("%04d-%02d-%02d"):format(t.year, t.month, t.day)
+end
+-- 公历民用日期转连续日号，跨月、闰年和夏令时都按日历天计算。
+local function day_number(s)
+    local y, m, d = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+    y, m, d = tonumber(y), tonumber(m), tonumber(d)
+    if not y or y < 1900 or y > 9999 or m < 1 or m > 12 then return end
+    local leap = y%4 == 0 and (y%100 ~= 0 or y%400 == 0)
+    local lengths = {31, leap and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+    if d < 1 or d > lengths[m] then return end
+    for i = 1, m-1 do d = d+lengths[i] end
+    y = y-1
+    return 365*y + y//4 - y//100 + y//400 + d
+end
+
+if problem then label(problem); buttons("退出", sys.exit); return end
+
+-- 物品、借用人、借出日、到期日、归还日。归还只补日期，保留原借据。
+local archived, pos = false, 1
+local heading, detail, dates = label(""), label(""), label("")
+local function filtered()
+    local ids={}
+    for i=#rows,1,-1 do
+        if (rows[i][5]~="-")==archived then ids[#ids+1]=i end
+    end
+    return ids
+end
+local function render()
+    local ids=filtered()
+    pos=math.min(pos,math.max(1,#ids))
+    local r=rows[ids[pos]]
+    heading:set_text((archived and "归还历史" or "借出中").."  "..(r and pos or 0).."/"..#ids)
+    if not r then detail:set_text("暂无记录"); dates:set_text(""); return end
+    detail:set_text(r[1].."\n借用人  "..r[2])
+    local days=day_number(today())-day_number(r[4])
+    local state=archived and ("归还  "..r[5]) or
+        (days>0 and ("已逾期 "..days.." 天") or days==0 and "今天到期" or "未到期")
+    dates:set_text("借出  "..r[3].."\n到期  "..r[4].."\n"..state)
+end
+local function step(d) pos=move(pos,d,#filtered()); render() end
+buttons("上一笔",function() step(-1) end,"下一笔",function() step(1) end,
+"切换历史",function() archived=not archived; pos=1; render() end)
+buttons("确认归还",function()
+    local i=filtered()[pos]
+    if archived or not i then return ui.toast("请选择借出中的物品") end
+    local day=today()
+    if day < rows[i][3] then return ui.toast("系统日期早于借出日") end
+    ui.dialog("归还物品",rows[i][2].." 归还 "..rows[i][1].."？",function()
+        if change(function(c) c[i][5]=day end) then render() end
+    end,function() end)
+end)
+local item, person, due=ui.input(panel,"物品名称"),ui.input(panel,"借用人"),ui.input(panel,"到期日 YYYY-MM-DD")
+buttons("登记借出",function()
+    local s,p,d=clean(item),clean(person),clean(due)
+    if not name_ok(s) or not name_ok(p) then return ui.toast("名称与借用人各需 1-12 个字") end
+    if not day_number(d) or d<today() then return ui.toast("请填写今天或以后的到期日") end
+    for _, r in ipairs(rows) do
+        if r[1]==s and r[5]=="-" then return ui.toast("该物品尚未归还") end
+    end
+    if change(function(c) c[#c+1]={s,p,today(),d,"-"} end) then archived=false; pos=1; render() end
+end)
+render()

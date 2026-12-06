@@ -1,0 +1,73 @@
+-- @id nonogram
+-- @version 1
+-- @api 1
+-- @name 数织
+-- @perm sys
+local puzzles = {
+    {"0110","1111","1111","0110"},
+    {"1000","1100","1110","1111"},
+    {"1111","1001","1001","1111"},
+    {"0100","1110","0100","0100"},
+    {"1001","1111","1001","1001"}
+}
+local function clue(line)
+    local runs = {}
+    for run in line:gmatch("1+") do runs[#runs + 1] = tostring(#run) end
+    return #runs == 0 and "0" or table.concat(runs, " ")
+end
+
+local page = assert(ui.page())
+local grid = assert(ui.grid(page, 5, 48, 18))
+local function label()
+    local l = assert(ui.label(grid, ""))
+    l:set_size(48, 18)
+    return l
+end
+local number = label()
+local top, left, buttons, boards = {}, {}, {}, {}
+local level = 1
+for i = 1, #puzzles do boards[i] = {} end
+for col = 1, 4 do top[col] = label() end
+-- 空白、填黑、打叉依次循环；只有叉格显示按钮上的叉号。
+local shades = {[0]=0xe2e8ec, 0x22475c, 0xffe2c0}
+local function paint(index)
+    local mark = boards[level][index] or 0
+    buttons[index]:set_color(shades[mark])
+    buttons[index]:set_text_color(mark == 2 and 0x783614 or shades[mark])
+end
+for row = 1, 4 do
+    left[row] = label()
+    for col = 1, 4 do
+        local i = (row - 1) * 4 + col
+        buttons[i] = assert(ui.button(grid, 48, 18, "×", function()
+            boards[level][i] = ((boards[level][i] or 0) + 1) % 3
+            paint(i)
+        end))
+    end
+end
+local function show()
+    number:set_text(level .. "/" .. #puzzles)
+    local solution = puzzles[level]
+    for i = 1, 4 do
+        left[i]:set_text(clue(solution[i]))
+        local column = ""
+        for row = 1, 4 do column = column .. solution[row]:sub(i, i) end
+        top[i]:set_text(clue(column))
+    end
+    for i = 1, 16 do paint(i) end
+end
+local function verify()
+    for i = 1, 16 do
+        local row, col = (i-1) // 4 + 1, (i-1) % 4 + 1
+        if (boards[level][i] == 1) ~= (puzzles[level][row]:sub(col,col) == "1") then
+            return ui.toast("尚未完成，请核对行列提示")
+        end
+    end
+    ui.toast("第 " .. level .. " 关完成")
+end
+local bar = assert(ui.grid(page, 4, 64, 24))
+assert(ui.button(bar, 64, 24, "上关", function() level = (level-2) % #puzzles + 1; show() end))
+assert(ui.button(bar, 64, 24, "下关", function() level = level % #puzzles + 1; show() end))
+assert(ui.button(bar, 64, 24, "校验", verify))
+assert(ui.button(bar, 64, 24, "退出", sys.exit))
+show()

@@ -1,0 +1,57 @@
+-- @id resistor
+-- @version 1
+-- @api 1
+-- @name 四环电阻
+-- @perm sys
+-- 四环，采用 Vishay 20143 色表；反算只接受可用两位有效数字精确表示的值。
+local color = {[0]="黑","棕","红","橙","黄","绿","蓝","紫","灰","白",[-1]="金",[-2]="银"}
+local rgb = {[0]=0x202020,0x81472e,0xb52b32,0xef883b,0xf2cc48,0x207550,0x335fc1,
+             0x784096,0x9198a0,0xf4f4ef,[-1]=0xc4a153,[-2]=0xbfc5cd}
+local tol = {{-1,"5"},{-2,"10"},{1,"1"},{2,"2"},{5,"0.5"},{6,"0.25"},{7,"0.1"},{8,"0.05"}}
+local page = assert(ui.page())
+local input = assert(ui.input(page, "输入阻值，如 4.7k、220、1M"))
+local info = assert(ui.label(page, ""))
+info:set_size(288, 46)
+local grid = assert(ui.grid(page, 4, 64, 28))
+local first, second, exp, tolerance = 4, 7, 2, 1
+local bands = {}
+local function show()
+    local values = {first, second, exp, tol[tolerance][1]}
+    local names = {}
+    for i, v in ipairs(values) do
+        names[i] = color[v]
+        bands[i]:set_color(rgb[v])
+        bands[i]:set_text_color((v < 0 or v == 3 or v == 4 or v >= 8) and 0x171717 or 0xffffff)
+    end
+    local ohms = (first * 10 + second) * 10 ^ exp
+    local unit = "Ω"
+    if ohms >= 1e9 then ohms, unit = ohms / 1e9, "GΩ"
+    elseif ohms >= 1e6 then ohms, unit = ohms / 1e6, "MΩ"
+    elseif ohms >= 1e3 then ohms, unit = ohms / 1e3, "kΩ" end
+    info:set_text(table.concat(names, " ") .. "   ×10^" .. exp .. "\n" ..
+        string.format("%.3g %s", ohms, unit) .. "   ±" .. tol[tolerance][2] .. "%")
+end
+local function reverse()
+    local text = input:get_text():match("^%s*(.-)%s*$")
+    if #text > 24 then return ui.toast("阻值输入过长") end
+    local integer, frac, suffix = text:match("^(%d+)%.(%d+)%s*([kKMG]?)$")
+    if not integer then integer, suffix = text:match("^(%d+)%s*([kKMG]?)$"); frac = "" end
+    if not integer then return ui.toast("请输入欧姆值，可附 k、M、G") end
+    local scale = ({k=3,K=3,M=6,G=9})[suffix] or 0
+    local digits = (integer .. frac):gsub("^0+", "")
+    local power = scale - #frac + #digits - 2
+    local sig = digits:gsub("0+$", "")
+    if #sig == 0 or #sig > 2 or power < -2 or power > 9 then
+        return ui.toast("该阻值不能用四环精确表示")
+    end
+    first, second, exp = tonumber(sig:sub(1,1)), tonumber(sig:sub(2,2)) or 0, power
+    show()
+end
+local actions = {function() first = first % 9 + 1 end, function() second = (second + 1) % 10 end,
+    function() exp = exp == 9 and -2 or exp + 1 end, function() tolerance = tolerance % #tol + 1 end}
+for i, name in ipairs({"首位","次位","倍率","误差"}) do
+    bands[i] = assert(ui.button(grid, 64, 28, name, function() actions[i](); show() end))
+end
+assert(ui.button(grid, 64, 28, "反算", reverse))
+assert(ui.button(grid, 64, 28, "退出", sys.exit))
+show()

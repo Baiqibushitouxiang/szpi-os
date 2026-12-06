@@ -1,0 +1,17 @@
+# 仅诊断构建替换编译输入；受管组件保留原件。固定匹配不成功时停止诊断构建。
+idf_component_get_property(_session_src_dir espressif__esp32-camera COMPONENT_DIR)
+set(_session_hal "${_session_src_dir}/driver/cam_hal.c")
+set(_session_copy "${CMAKE_CURRENT_BINARY_DIR}/szpi_capture_cam_hal.c")
+set(_session_script "${CMAKE_CURRENT_LIST_DIR}/make_capture_hal.py")
+idf_build_get_property(_session_python PYTHON)
+get_target_property(_session_sources ${_camera_lib} SOURCES)
+if(NOT _session_hal IN_LIST _session_sources)
+    message(FATAL_ERROR "esp32-camera target does not contain ${_session_hal}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_session_hal}" "${_session_script}")
+execute_process(COMMAND "${_session_python}" "${_session_script}" "${_session_hal}" "${_session_copy}"
+                COMMAND_ERROR_IS_FATAL ANY)
+list(REMOVE_ITEM _session_sources "${_session_hal}")
+list(APPEND _session_sources "${_session_copy}")
+set_property(TARGET ${_camera_lib} PROPERTY SOURCES "${_session_sources}")
+target_include_directories(${_camera_lib} PRIVATE "${CMAKE_CURRENT_LIST_DIR}")

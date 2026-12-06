@@ -1,0 +1,180 @@
+-- @id packing
+-- @version 1
+-- @api 1
+-- @name 行李清单
+-- @perm file
+
+local id = "packing"
+-- 每个包独立运行。字段禁止制表和换行；序号与正文一起校验。
+local directory = "/sdcard/apps/" .. id .. "/"
+local rows, generation, active, locked = {}, 0, 0, false
+local function checksum(s)
+    local a, b = 1, 0
+    for i = 1, #s do
+        a = (a + s:byte(i)) % 65521
+        b = (b + a) % 65521
+    end
+    return a .. ":" .. b
+end
+local function slot(i) return "state" .. i .. ".dat" end
+local function restore()
+    local files = file.list(directory)
+    if not files then return "数据目录不可用，请检查安装或 TF 卡" end
+    local present, damaged = {}, false
+    for _, entry in ipairs(files) do present[entry.name:lower()] = true end
+    for i = 1, 2 do
+        if present[slot(i)] then
+            local raw = file.read(directory .. slot(i))
+            if not raw then return "数据读取失败，请重开检查" end
+            local sum, payload = raw:match("^([0-9]+:[0-9]+)\n(.*)$")
+            local seq, body
+            if sum and sum == checksum(payload) then
+                seq, body = payload:match("^" .. id .. "/1/(%d+)\n(.*)$")
+            end
+            seq = tonumber(seq)
+            if seq and seq > 0 and seq > generation then
+                local parsed = {}
+                for line in body:gmatch("([^\n]+)\n") do
+                    local record = {}
+                    for field in line:gmatch("[^\t]+") do record[#record+1] = field end
+                    parsed[#parsed+1] = record
+                end
+                rows, generation, active = parsed, seq, i
+            elseif not seq then
+                damaged = true
+            end
+        end
+    end
+    if damaged and active == 0 then return "存档损坏，已停止写入" end
+    if damaged then ui.toast("已恢复上次完整存档") end
+end
+local problem = restore()
+locked = problem ~= nil
+
+local function change(edit)
+    if locked then ui.toast(problem); return false end
+    local copy, lines = {}, {}
+    for i, row in ipairs(rows) do copy[i] = {table.unpack(row)} end
+    edit(copy)
+    for i, row in ipairs(copy) do lines[i] = table.concat(row, "\t") .. "\n" end
+    local payload = id .. "/1/" .. (generation+1) .. "\n" .. table.concat(lines)
+    if #payload > 48000 then ui.toast("存档已满"); return false end
+    local data = checksum(payload) .. "\n" .. payload
+    local target = active == 1 and 2 or 1
+    local path = directory .. slot(target)
+    if not file.write(path, data) or file.read(path) ~= data then
+        locked, problem = true, "保存未确认，请重开检查"
+        ui.toast(problem)
+        return false
+    end
+    rows, generation, active = copy, generation+1, target
+    return true
+end
+
+local title = "行李清单"
+local panel = ui.list(ui.page(), title)
+local function label(text) return ui.label(panel, text) end
+local function buttons(...)
+    local grid = ui.grid(panel, 3, 78, 32)
+    local items = {...}
+    for i = 1, #items, 2 do ui.button(grid, 78, 32, items[i], items[i+1]) end
+end
+local function clean(widget)
+    return (widget:get_text() or ""):match("^%s*(.-)%s*$")
+end
+local function name_ok(s)
+    local n = utf8.len(s)
+    return n and n >= 1 and n <= 12 and not s:find("%c")
+end
+local function move(i, step, n) return n > 0 and (i-1+step) % n+1 or 1 end
+
+if problem then label(problem); buttons("退出", sys.exit); return end
+
+-- I 行保存物品、计划数及已装数，T 行保存自定义模板。
+local presets = {
+    {"周末", {{"证件", 1}, {"换洗衣物", 2}, {"充电器", 1}}},
+    {"出差", {{"证件", 1}, {"电脑", 1}, {"衬衫", 2}, {"电源线", 1}}},
+    {"露营", {{"帐篷", 1}, {"饮用水", 3}, {"手电", 1}, {"雨衣", 1}}},
+    {"自定义", {}}
+}
+local pos, template = 1, 1
+local summary, selected, tpl = label(""), label(""), label("")
+local function items()
+    local ids = {}
+    for i, row in ipairs(rows) do
+        if row[1] == "I" then ids[#ids+1] = i end
+    end
+    return ids
+end
+local function render()
+    local ids, total, packed = items(), 0, 0
+    for _, i in ipairs(ids) do
+        total, packed = total+rows[i][3], packed+rows[i][4]
+    end
+    pos = math.min(pos, math.max(1, #ids))
+    local r = rows[ids[pos]]
+    summary:set_text(("出行核对  %d/%d 件%s"):format(packed, total,
+        total > 0 and total == packed and "  已齐" or ""))
+    selected:set_text(r and ("%d/%d  %s\n已装 %s / 计划 %s"):format(pos,#ids,r[2],r[4],r[3]) or "清单为空")
+    tpl:set_text("模板  " .. presets[template][1])
+end
+local function step(d) pos = move(pos,d,#items()); render() end
+local function pack(d)
+    local i = items()[pos]
+    if not i then return end
+    local qty = tonumber(rows[i][4])+d
+    if qty < 0 or qty > tonumber(rows[i][3]) then return end
+    if change(function(c) c[i][4] = qty end) then render() end
+end
+buttons("上一项", function() step(-1) end, "下一项", function() step(1) end)
+buttons("装入一件", function() pack(1) end, "取出一件", function() pack(-1) end)
+local name = ui.input(panel, "物品名称")
+local quantity = ui.input(panel, "计划数量 1-99")
+local function qty()
+    local s = clean(quantity)
+    if s:match("^%d%d?$") and tonumber(s) >= 1 then return tonumber(s) end
+end
+buttons("添加", function()
+    local s, n, ids = clean(name), qty(), items()
+    if not name_ok(s) or not n then return ui.toast("请填名称及 1-99 的数量") end
+    for _, i in ipairs(ids) do if rows[i][2] == s then return ui.toast("已有同名物品") end end
+    if change(function(c) c[#c+1] = {"I", s, n, 0} end) then pos=#ids+1; render() end
+end, "改数量", function()
+    local i, n = items()[pos], qty()
+    if not i or not n then return ui.toast("请选择物品并填写数量") end
+    if change(function(c) c[i][3]=n; c[i][4]=math.min(n,tonumber(c[i][4])) end) then render() end
+end, "删除项", function()
+    local i=items()[pos]
+    if i then ui.dialog("删除物品",rows[i][2],function()
+        if change(function(c) table.remove(c,i) end) then render() end
+    end,function() end) end
+end)
+local function drop(c, kind)
+    for i=#c,1,-1 do if c[i][1]==kind then table.remove(c,i) end end
+end
+buttons("换模板", function() template=move(template,1,#presets); render() end,
+"用模板", function()
+    local p = presets[template]
+    local list = p[2]
+    if template == 4 then
+        list = {}
+        for _, r in ipairs(rows) do if r[1]=="T" then list[#list+1]={r[2],r[3]} end end
+    end
+    if #list == 0 then return ui.toast("请先保存自定义模板") end
+    ui.dialog("开始新行程","用「"..p[1].."」替换当前清单？",function()
+        if change(function(c)
+            drop(c,"I")
+            for _, r in ipairs(list) do c[#c+1]={"I",r[1],r[2],0} end
+        end) then pos=1; render() end
+    end,function() end)
+end, "存模板", function()
+    local ids = items()
+    if #ids==0 then return ui.toast("清单为空") end
+    ui.dialog("保存自定义模板","替换自定义模板，保留计划数量？",function()
+        if change(function(c)
+            drop(c,"T")
+            for _, i in ipairs(ids) do c[#c+1]={"T",rows[i][2],rows[i][3]} end
+        end) then template=4; render() end
+    end,function() end)
+end)
+render()

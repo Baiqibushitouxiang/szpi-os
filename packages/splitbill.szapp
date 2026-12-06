@@ -1,0 +1,192 @@
+-- @id splitbill
+-- @version 1
+-- @api 1
+-- @name 均摊账本
+-- @perm file
+local directory = "/sdcard/apps/splitbill/"
+local valid
+
+local function field(s, max)
+    local n = type(s) == "string" and utf8.len(s)
+    return n and n >= 1 and n <= max and not s:find("[%c]") and s:match("%S") ~= nil
+end
+
+-- 两份独立快照。序号、正文一起校验，写完回读后才更新内存状态。
+local revision, slot, blocked = 0, 0, false
+local function checksum(s)
+    local a, b = 1, 0
+    for i = 1, #s do
+        a = (a + s:byte(i)) % 65521
+        b = (b + a) % 65521
+    end
+    return a .. "-" .. b
+end
+
+local function unpack_save(raw)
+    if not raw then return end
+    local body, sum = raw:match("^(.*)\n#(%d+%-%d+)$")
+    if not body or checksum(body) ~= sum then return end
+    local generation, lines = body:match("^(%d+)\n(.*)$")
+    generation = tonumber(generation)
+    if not generation or generation < 1 or generation > 999999999 then return end
+    local rows = {}
+    for line in (lines .. "\n"):gmatch("([^\n]*)\n") do
+        if line ~= "" then
+            local row = {}
+            for v in (line .. "\t"):gmatch("([^\t]*)\t") do row[#row + 1] = v end
+            rows[#rows + 1] = row
+        end
+    end
+    if valid(rows) then return generation, rows end
+end
+
+local function path(i) return directory .. "state" .. i .. ".txt" end
+
+local function restore(initial)
+    local entries = file.list(directory)
+    if not entries then
+        blocked = true
+        ui.toast("数据目录不可读，请检查 TF 卡")
+        return initial
+    end
+    local damaged = false
+    for _, entry in ipairs(entries) do
+        for i = 1, 2 do
+            if entry.name == "state" .. i .. ".txt" then
+                local raw = not entry.is_dir and entry.size <= 48000 and file.read(path(i))
+                local gen, rows = unpack_save(raw)
+                if not gen then damaged = true
+                elseif gen > revision then revision, slot, initial = gen, i, rows end
+            end
+        end
+    end
+    if damaged then
+        blocked = slot == 0
+        ui.toast(blocked and "存档损坏，已停止写入" or "已读取完整存档")
+    end
+    return initial
+end
+
+local function save(rows)
+    if blocked then ui.toast("存档只读，请检查 TF 卡") return false end
+    if not valid(rows) then ui.toast("数据超出范围") return false end
+    local lines = {}
+    for i, row in ipairs(rows) do lines[i] = table.concat(row, "\t") end
+    local body = (revision + 1) .. "\n" .. table.concat(lines, "\n")
+    local raw = body .. "\n#" .. checksum(body)
+    local i = slot == 1 and 2 or 1
+    if #raw > 48000 or revision >= 999999999 or not file.write(path(i), raw)
+        or file.read(path(i)) ~= raw then
+        ui.toast("保存失败，请检查 TF 卡")
+        return false
+    end
+    revision, slot = revision + 1, i
+    return true
+end
+
+-- 成员加入后才可记账；首笔入账后锁定参与者，整本账按总额均摊。
+valid = function(rows)
+    local n, entries, total, seen = 0, 0, 0, {}
+    for _, r in ipairs(rows) do
+        if r[1] == "M" and #r == 2 and entries == 0 and n < 12 and field(r[2], 8) and not seen[r[2]] then
+            n, seen[r[2]] = n + 1, true
+        elseif r[1] == "P" and #r == 3 and n >= 2 and seen[r[2]] and r[3]:match("^%d+$") then
+            local cents = tonumber(r[3])
+            if cents < 1 or cents > 99999999 - total or entries >= 160 then return false end
+            entries, total = entries + 1, total + cents
+        else return false end
+    end
+    return true
+end
+local function money(c) return string.format("%d.%02d", c // 100, c % 100) end
+local page = assert(ui.page())
+local rows = restore({})
+local input = assert(ui.input(page, "输入成员姓名或付款金额"))
+local info = assert(ui.label(page, ""))
+info:set_size(288, 54)
+local grid = assert(ui.grid(page, 4, 64, 28))
+local selected, detail, transfer = 1, 0, 0
+local names, paid, bills, transfers, total
+local reset_armed = false
+
+local function recompute()
+    names, paid, bills, transfers, total = {}, {}, {}, {}, 0
+    for _, r in ipairs(rows) do
+        if r[1] == "M" then
+            names[#names + 1], paid[r[2]] = r[2], 0
+        else
+            local cents = tonumber(r[3])
+            paid[r[2]], total = paid[r[2]] + cents, total + cents
+            bills[#bills + 1] = r
+        end
+    end
+    local balance = {}
+    for i, name in ipairs(names) do
+        balance[i] = paid[name] - total // #names - (i <= total % #names and 1 or 0)
+    end
+    local creditor = 1
+    for i, name in ipairs(names) do
+        while balance[i] < 0 do
+            while balance[creditor] <= 0 do creditor = creditor + 1 end
+            local cents = math.min(-balance[i], balance[creditor])
+            transfers[#transfers + 1] = {name, names[creditor], cents}
+            balance[i], balance[creditor] = balance[i] + cents, balance[creditor] - cents
+        end
+    end
+end
+local function show()
+    reset_armed = false
+    local name = names[selected]
+    if not name then info:set_text("空账本\n请先添加至少两位成员"); return end
+    local share = total // #names + (selected <= total % #names and 1 or 0)
+    info:set_text(name .. "  " .. selected .. "/" .. #names .. "   总计 " .. money(total) ..
+        "\n已付 " .. money(paid[name]) .. "   应摊 " .. money(share))
+end
+local function append(row)
+    local next_rows = {table.unpack(rows)}
+    next_rows[#next_rows + 1] = row
+    if not save(next_rows) then return false end
+    rows, detail, transfer = next_rows, 0, 0
+    recompute()
+    return true
+end
+local function button(name, cb)
+    assert(ui.button(grid, 64, 28, name, function() reset_armed = false; cb() end))
+end
+button("加成员", function()
+    if #bills > 0 then return ui.toast("已有账目，成员已固定") end
+    local name = input:get_text():match("^%s*(.-)%s*$")
+    if not field(name, 8) or paid[name] then return ui.toast("姓名为空、重复或过长") end
+    if append({"M", name}) then selected = #names; show() end
+end)
+button("换成员", function() if #names > 0 then selected = selected % #names + 1 end; show() end)
+button("记付款", function()
+    if #names < 2 then return ui.toast("至少需要两位成员") end
+    local text = input:get_text():match("^%s*(.-)%s*$")
+    local whole, frac = text:match("^(%d+)%.(%d%d?)$")
+    if not whole and text:match("^%d+$") then whole, frac = text, "" end
+    if not whole or #whole > 6 then return ui.toast("金额限六位整数、两位小数") end
+    local cents = tonumber(whole) * 100 + tonumber((frac .. "00"):sub(1, 2))
+    if cents < 1 then return ui.toast("金额须大于零") end
+    if append({"P", names[selected], tostring(cents)}) then show() end
+end)
+button("明细", function()
+    if #bills == 0 then return ui.toast("暂无账目") end
+    detail = detail % #bills + 1
+    local r = bills[detail]
+    info:set_text("第 " .. detail .. "/" .. #bills .. " 笔\n" .. r[2] .. " 付款 " .. money(tonumber(r[3])))
+end)
+button("清算", function()
+    if #transfers == 0 then info:set_text("账目已平，无需转账"); return end
+    transfer = transfer % #transfers + 1
+    local t = transfers[transfer]
+    info:set_text("清算 " .. transfer .. "/" .. #transfers .. "   " .. money(t[3]) ..
+        "\n" .. t[1] .. " 付给 " .. t[2])
+end)
+assert(ui.button(grid, 64, 28, "新账本", function()
+    if not reset_armed then reset_armed = true; info:set_text("再点新账本清空当前账目"); return end
+    if save({}) then rows, selected, detail, transfer = {}, 1, 0, 0; recompute(); show() end
+end))
+button("退出", sys.exit)
+recompute()
+show()

@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.20)
+project(home_capacity LANGUAGES C CXX)
+enable_testing()
+set(CMAKE_C_STANDARD 11)
+get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(LVGL_SOURCE_DIR "${repo}/managed_components/lvgl__lvgl" CACHE PATH "LVGL 9 source tree")
+set(LV_CONF_SKIP ON CACHE BOOL "")
+set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "")
+set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "")
+set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "")
+add_subdirectory("${LVGL_SOURCE_DIR}" lvgl EXCLUDE_FROM_ALL)
+target_compile_definitions(lvgl PUBLIC LV_USE_SNAPSHOT=1 LV_USE_STDLIB_MALLOC=LV_STDLIB_CLIB)
+
+set(home_sources home_capacity.c
+    "${repo}/main/apps/app_home/app_home.c"
+    "${repo}/main/framework/src/fw_app_mgr.c"
+    "${repo}/main/framework/src/fw_ui.c"
+    "${repo}/main/framework/src/fw_window.c")
+foreach(target home_capacity home_daily)
+    add_executable(${target} ${home_sources})
+    target_include_directories(${target} PRIVATE . "${repo}/main/apps/app_home" "${repo}/main/apps/app_catalog"
+        "${repo}/main/framework/include" "${repo}/main/services/include")
+    target_link_libraries(${target} PRIVATE lvgl)
+    target_compile_definitions(${target} PRIVATE HOME_PACKAGE_HOST=1)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /utf-8)
+    endif()
+endforeach()
+target_compile_definitions(home_capacity PRIVATE SZPI_DISPLAY_CHECK=1)
+add_test(NAME home_25_visible COMMAND home_capacity 25)
+add_test(NAME home_32_slots COMMAND home_capacity 31)
+add_test(NAME home_drag_pixels COMMAND home_capacity drag)
+add_test(NAME home_scroll_timing COMMAND home_capacity timing)
+add_test(NAME home_daily_defaults COMMAND home_daily timing)
+add_test(NAME app_navigation COMMAND home_daily navigation)
+add_test(NAME home_installed_packages COMMAND home_daily packages)
+set_tests_properties(home_25_visible home_32_slots PROPERTIES TIMEOUT 20)

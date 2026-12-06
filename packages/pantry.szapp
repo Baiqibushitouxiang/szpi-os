@@ -1,0 +1,154 @@
+-- @id pantry
+-- @version 1
+-- @api 1
+-- @name 库存簿
+-- @perm file
+local directory = "/sdcard/apps/pantry/"
+local valid
+
+local function field(s, max)
+    local n = type(s) == "string" and utf8.len(s)
+    return n and n >= 1 and n <= max and not s:find("[%c]") and s:match("%S") ~= nil
+end
+
+-- 两份独立快照。序号、正文一起校验，写完回读后才更新内存状态。
+local revision, slot, blocked = 0, 0, false
+local function checksum(s)
+    local a, b = 1, 0
+    for i = 1, #s do
+        a = (a + s:byte(i)) % 65521
+        b = (b + a) % 65521
+    end
+    return a .. "-" .. b
+end
+
+local function unpack_save(raw)
+    if not raw then return end
+    local body, sum = raw:match("^(.*)\n#(%d+%-%d+)$")
+    if not body or checksum(body) ~= sum then return end
+    local generation, lines = body:match("^(%d+)\n(.*)$")
+    generation = tonumber(generation)
+    if not generation or generation < 1 or generation > 999999999 then return end
+    local rows = {}
+    for line in (lines .. "\n"):gmatch("([^\n]*)\n") do
+        if line ~= "" then
+            local row = {}
+            for v in (line .. "\t"):gmatch("([^\t]*)\t") do row[#row + 1] = v end
+            rows[#rows + 1] = row
+        end
+    end
+    if valid(rows) then return generation, rows end
+end
+
+local function path(i) return directory .. "state" .. i .. ".txt" end
+
+local function restore(initial)
+    local entries = file.list(directory)
+    if not entries then
+        blocked = true
+        ui.toast("数据目录不可读，请检查 TF 卡")
+        return initial
+    end
+    local damaged = false
+    for _, entry in ipairs(entries) do
+        for i = 1, 2 do
+            if entry.name == "state" .. i .. ".txt" then
+                local raw = not entry.is_dir and entry.size <= 48000 and file.read(path(i))
+                local gen, rows = unpack_save(raw)
+                if not gen then damaged = true
+                elseif gen > revision then revision, slot, initial = gen, i, rows end
+            end
+        end
+    end
+    if damaged then
+        blocked = slot == 0
+        ui.toast(blocked and "存档损坏，已停止写入" or "已读取完整存档")
+    end
+    return initial
+end
+
+local function save(rows)
+    if blocked then ui.toast("存档只读，请检查 TF 卡") return false end
+    if not valid(rows) then ui.toast("数据超出范围") return false end
+    local lines = {}
+    for i, row in ipairs(rows) do lines[i] = table.concat(row, "\t") end
+    local body = (revision + 1) .. "\n" .. table.concat(lines, "\n")
+    local raw = body .. "\n#" .. checksum(body)
+    local i = slot == 1 and 2 or 1
+    if #raw > 48000 or revision >= 999999999 or not file.write(path(i), raw)
+        or file.read(path(i)) ~= raw then
+        ui.toast("保存失败，请检查 TF 卡")
+        return false
+    end
+    revision, slot = revision + 1, i
+    return true
+end
+
+valid = function(rows)
+    if #rows > 80 then return false end
+    local seen = {}
+    for _, r in ipairs(rows) do
+        if #r ~= 3 or not field(r[1], 12) or seen[r[1]] or
+           not r[2]:match("^%d+$") or tonumber(r[2]) > 9999 or
+           not r[3]:match("^%d+$") or tonumber(r[3]) > 9999 then return false end
+        seen[r[1]] = true
+    end
+    return true
+end
+
+local page = assert(ui.page())
+local items = restore({})
+local input = assert(ui.input(page, "新增填品名，设下限填数量"))
+local info = assert(ui.label(page, ""))
+info:set_size(288, 46)
+local grid = assert(ui.grid(page, 4, 64, 28))
+local pos, low = 1, false
+local function matches(r) return not low or tonumber(r[2]) <= tonumber(r[3]) end
+
+local function show(step)
+    for i = 1, #items do
+        pos = (pos - 1 + step) % #items + 1
+        if matches(items[pos]) then
+            local r = items[pos]
+            info:set_text((low and "低库存" or "全部库存") .. "  " .. r[1] ..
+                "\n数量 " .. r[2] .. "   补货下限 " .. r[3])
+            return
+        end
+        step = 1
+    end
+    info:set_text(low and "低库存清单为空" or "库存为空")
+end
+local function current() return items[pos] and matches(items[pos]) end
+local function change(amount)
+    if not current() then return ui.toast("请先选择物品") end
+    local r = items[pos]
+    local qty, limit = tonumber(r[2]), tonumber(r[3])
+    if amount then qty = qty + amount
+    else
+        local s = input:get_text()
+        if not s:match("^%d+$") then return ui.toast("请输入库存下限") end
+        limit = tonumber(s)
+    end
+    if qty < 0 or qty > 9999 or limit > 9999 then return ui.toast("数量范围为 0 至 9999") end
+    local next_items = {table.unpack(items)}
+    next_items[pos] = {r[1], tostring(qty), tostring(limit)}
+    if save(next_items) then items = next_items; show(0) end
+end
+local function add()
+    local name = input:get_text():match("^%s*(.-)%s*$")
+    if not field(name, 12) then return ui.toast("品名限 1 至 12 字") end
+    for _, r in ipairs(items) do if r[1] == name then return ui.toast("品名已存在") end end
+    local next_items = {table.unpack(items)}
+    next_items[#items + 1] = {name, "0", "2"}
+    if save(next_items) then items, pos = next_items, #next_items; show(0) end
+end
+local function button(name, cb) assert(ui.button(grid, 64, 28, name, cb)) end
+button("新增", add)
+button("减一", function() change(-1) end)
+button("加一", function() change(1) end)
+button("设下限", function() change(nil) end)
+button("上一项", function() show(-1) end)
+button("下一项", function() show(1) end)
+button("筛选", function() low = not low; show(0) end)
+button("退出", sys.exit)
+show(0)

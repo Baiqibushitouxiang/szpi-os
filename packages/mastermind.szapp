@@ -1,0 +1,79 @@
+-- @id mastermind
+-- @version 1
+-- @api 1
+-- @name 密码破译
+-- @perm sys
+
+local title = "密码破译"
+local panel = ui.list(ui.page(), title)
+local function label(text) return ui.label(panel, text) end
+local function buttons(...)
+    local grid = ui.grid(panel, 3, 78, 32)
+    local items = {...}
+    for i = 1, #items, 2 do ui.button(grid, 78, 32, items[i], items[i+1]) end
+end
+local colors = {"红","蓝","黄","绿","紫","橙"}
+local swatches = {0xa32030,0x1c5795,0xffd75c,0x176944,0x74428c,0xf59245}
+local secret, guess, attempts, finished
+local heading, draft = label(""),label("")
+local result
+local function names(code)
+    local text={}
+    for i,c in ipairs(code) do text[i]=colors[c] end
+    return table.concat(text," ")
+end
+local function render()
+    draft:set_text("本次  "..names(guess)..string.rep(" □",4-#guess))
+    if not finished then heading:set_text(("第 %d/10 次  四位可重复"):format(#attempts+1)) end
+    local lines={}
+    for i=#attempts,1,-1 do
+        local a=attempts[i]
+        lines[#lines+1]=("%02d  %s  全中%d 色中%d"):format(i,names(a.code),a.exact,a.color)
+    end
+    result:set_text(table.concat(lines,"\n"))
+end
+local function new_game()
+    secret,guess,attempts,finished={},{},{},false
+    for i=1,4 do secret[i]=math.random(6) end
+    render()
+end
+local function score(code)
+    local exact, color, available=0,0,{}
+    for i,c in ipairs(secret) do
+        if code[i]==c then exact=exact+1 else available[c]=(available[c] or 0)+1 end
+    end
+    for i,c in ipairs(code) do
+        if secret[i]~=c and (available[c] or 0)>0 then
+            color=color+1; available[c]=available[c]-1
+        end
+    end
+    return exact,color
+end
+local palette=ui.grid(panel,3,78,32)
+for i,c in ipairs(colors) do
+    local button=ui.button(palette,78,32,c,function()
+        if not finished and #guess<4 then guess[#guess+1]=i; render() end
+    end)
+    button:set_color(swatches[i])
+    button:set_text_color((i==3 or i==6) and 0x161616 or 0xffffff)
+end
+buttons("退一格",function()
+    if not finished then table.remove(guess); render() end
+end,"提交",function()
+    if finished then return end
+    if #guess~=4 then return ui.toast("请选择四个颜色") end
+    local exact,color=score(guess)
+    attempts[#attempts+1]={code=guess,exact=exact,color=color}
+    guess={}
+    finished=exact==4 or #attempts==10
+    if finished then
+        heading:set_text((exact==4 and "已破译  " or "机会用完  ")..names(secret))
+    end
+    render()
+end,"新局",function()
+    if finished or (#guess==0 and #attempts==0) then new_game(); return end
+    ui.dialog("开始新局","结束本局并生成新密码？",new_game,function() end)
+end)
+label("全中：颜色和位置都对\n色中：颜色对，位置不同")
+result = label("")
+new_game()

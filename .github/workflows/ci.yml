@@ -1,0 +1,76 @@
+name: CI
+
+# 只读检查与构建；固件保存在 Actions artifact，不回写源码分支。
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-build:
+    name: 依赖还原、自检与实板配置构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: espressif/idf:v6.1
+    env:
+      IDF_CCACHE_ENABLE: 1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: 从锁文件还原依赖并配置实板基线
+        run: |
+          source "$IDF_PATH/export.sh"
+          mkdir -p build/ci
+          cp handoff/sdkconfig.board-8078530f build/ci/sdkconfig
+          idf.py -B build/ci -D SDKCONFIG="$PWD/build/ci/sdkconfig" -D SZPI_OPT_HOT_SOURCES=ON reconfigure
+          git diff --exit-code -- dependencies.lock
+
+      - name: 运行工具测试与静态检查
+        run: |
+          source "$IDF_PATH/export.sh"
+          python -m pip install --disable-pip-version-check pillow
+          python -m unittest discover -s tools/tests -v
+          python tools/run_checks.py
+
+      - name: 编译与合并固件
+        run: |
+          source "$IDF_PATH/export.sh"
+          idf.py -B build/ci -D SDKCONFIG="$PWD/build/ci/sdkconfig" -D SZPI_OPT_HOT_SOURCES=ON build
+          idf.py -B build/ci merge-bin
+          mkdir -p artifacts
+          cp build/ci/merged-binary.bin artifacts/szpi-esp32s3.bin
+          printf 'commit: %s\nconfiguration: handoff/sdkconfig.board-8078530f\nSZPI_OPT_HOT_SOURCES: ON\nimage: merged, flash offset 0x0\n' "$GITHUB_SHA" > artifacts/build-meta.txt
+          idf.py --version >> artifacts/build-meta.txt
+          sha256sum dependencies.lock handoff/sdkconfig.board-8078530f >> artifacts/build-meta.txt
+          (cd artifacts && sha256sum szpi-esp32s3.bin > SHA256SUMS.txt)
+
+      - name: 上传固件与构建信息
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: szpi-os-firmware-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
+
+      - name: 上传调试文件
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: szpi-os-debug-${{ github.sha }}
+          path: |
+            build/ci/*.elf
+            build/ci/*.map
+          if-no-files-found: error

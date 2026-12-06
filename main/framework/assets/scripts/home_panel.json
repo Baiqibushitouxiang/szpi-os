@@ -1,0 +1,7 @@
+{
+  "broker": "",
+  "username": "",
+  "password": "",
+  "command_topic": "szpi/home/switch/set",
+  "state_topic": "szpi/home/switch/state"
+}

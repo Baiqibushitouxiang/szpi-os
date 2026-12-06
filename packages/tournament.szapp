@@ -1,0 +1,189 @@
+-- @id tournament
+-- @version 1
+-- @api 1
+-- @name 循环赛记分台
+-- @perm file
+
+local id = "tournament"
+-- 每个包独立运行。字段禁止制表和换行；序号与正文一起校验。
+local directory = "/sdcard/apps/" .. id .. "/"
+local rows, generation, active, locked = {}, 0, 0, false
+local function checksum(s)
+    local a, b = 1, 0
+    for i = 1, #s do
+        a = (a + s:byte(i)) % 65521
+        b = (b + a) % 65521
+    end
+    return a .. ":" .. b
+end
+local function slot(i) return "state" .. i .. ".dat" end
+local function restore()
+    local files = file.list(directory)
+    if not files then return "数据目录不可用，请检查安装或 TF 卡" end
+    local present, damaged = {}, false
+    for _, entry in ipairs(files) do present[entry.name:lower()] = true end
+    for i = 1, 2 do
+        if present[slot(i)] then
+            local raw = file.read(directory .. slot(i))
+            if not raw then return "数据读取失败，请重开检查" end
+            local sum, payload = raw:match("^([0-9]+:[0-9]+)\n(.*)$")
+            local seq, body
+            if sum and sum == checksum(payload) then
+                seq, body = payload:match("^" .. id .. "/1/(%d+)\n(.*)$")
+            end
+            seq = tonumber(seq)
+            if seq and seq > 0 and seq > generation then
+                local parsed = {}
+                for line in body:gmatch("([^\n]+)\n") do
+                    local record = {}
+                    for field in line:gmatch("[^\t]+") do record[#record+1] = field end
+                    parsed[#parsed+1] = record
+                end
+                rows, generation, active = parsed, seq, i
+            elseif not seq then
+                damaged = true
+            end
+        end
+    end
+    if damaged and active == 0 then return "存档损坏，已停止写入" end
+    if damaged then ui.toast("已恢复上次完整存档") end
+end
+local problem = restore()
+locked = problem ~= nil
+
+local function change(edit)
+    if locked then ui.toast(problem); return false end
+    local copy, lines = {}, {}
+    for i, row in ipairs(rows) do copy[i] = {table.unpack(row)} end
+    edit(copy)
+    for i, row in ipairs(copy) do lines[i] = table.concat(row, "\t") .. "\n" end
+    local payload = id .. "/1/" .. (generation+1) .. "\n" .. table.concat(lines)
+    if #payload > 48000 then ui.toast("存档已满"); return false end
+    local data = checksum(payload) .. "\n" .. payload
+    local target = active == 1 and 2 or 1
+    local path = directory .. slot(target)
+    if not file.write(path, data) or file.read(path) ~= data then
+        locked, problem = true, "保存未确认，请重开检查"
+        ui.toast(problem)
+        return false
+    end
+    rows, generation, active = copy, generation+1, target
+    return true
+end
+
+local title = "循环赛记分台"
+local panel = ui.list(ui.page(), title)
+local function label(text) return ui.label(panel, text) end
+local function buttons(...)
+    local grid = ui.grid(panel, 3, 78, 32)
+    local items = {...}
+    for i = 1, #items, 2 do ui.button(grid, 78, 32, items[i], items[i+1]) end
+end
+local function clean(widget)
+    return (widget:get_text() or ""):match("^%s*(.-)%s*$")
+end
+local function name_ok(s)
+    local n = utf8.len(s)
+    return n and n >= 1 and n <= 12 and not s:find("%c")
+end
+local function move(i, step, n) return n > 0 and (i-1+step) % n+1 or 1 end
+
+if problem then label(problem); buttons("退出", sys.exit); return end
+
+-- T 行按报名顺序保存队名，M 行保存轮次、双方编号和比分。
+local pos=1
+local heading, fixture=label(""),label("")
+local ranking
+local function roster()
+    local teams,matches={},{}
+    for i,r in ipairs(rows) do
+        if r[1]=="T" then teams[#teams+1]=r[2] else matches[#matches+1]=i end
+    end
+    return teams,matches
+end
+local function render()
+    local teams,matches=roster()
+    local stats,played={},0
+    for i=1,#teams do stats[i]={team=i,points=0,diff=0,goals=0,games=0} end
+    for _,k in ipairs(matches) do
+        local r=rows[k]
+        if r[5]~="-" then
+            local a,b=stats[tonumber(r[3])],stats[tonumber(r[4])]
+            local x,y=tonumber(r[5]),tonumber(r[6])
+            a.games,b.games=a.games+1,b.games+1
+            a.goals,b.goals=a.goals+x,b.goals+y
+            a.diff,b.diff=a.diff+x-y,b.diff+y-x
+            a.points=a.points+(x>y and 3 or x==y and 1 or 0)
+            b.points=b.points+(y>x and 3 or x==y and 1 or 0)
+            played=played+1
+        end
+    end
+    heading:set_text(("%d 队  已赛 %d/%d"):format(#teams,played,#matches))
+    pos=math.min(pos,math.max(1,#matches))
+    local game=rows[matches[pos]]
+    if game then
+        local a,b=teams[tonumber(game[3])],teams[tonumber(game[4])]
+        local score=game[5]=="-" and "待赛" or (game[5]..":"..game[6])
+        local versus = utf8.len(a)+utf8.len(b) > 14 and "\n对 " or " 对 "
+        fixture:set_text(("第 %s 轮  %d/%d  %s\n%s%s%s"):format(game[2],pos,#matches,score,a,versus,b))
+    else fixture:set_text("报名中  2-12 队") end
+    table.sort(stats,function(a,b)
+        if a.points~=b.points then return a.points>b.points end
+        if a.diff~=b.diff then return a.diff>b.diff end
+        if a.goals~=b.goals then return a.goals>b.goals end
+        return a.team<b.team
+    end)
+    local lines={"积分榜  场 / 分 / 净胜"}
+    for i,s in ipairs(stats) do
+        lines[#lines+1]=("%d. %s  %d / %d / %+d"):format(i,teams[s.team],s.games,s.points,s.diff)
+    end
+    ranking:set_text(table.concat(lines,"\n"))
+end
+local function step(d)
+    local _,m=roster()
+    pos=move(pos,d,#m); render()
+end
+buttons("上一场",function() step(-1) end,"下一场",function() step(1) end)
+local score=ui.input(panel,"比分，如 2:1")
+buttons("保存比分",function()
+    local _,m=roster()
+    if not m[pos] then return ui.toast("请先生成赛程") end
+    local x,y=clean(score):match("^(%d%d?%d?)%s*:%s*(%d%d?%d?)$")
+    if not x then return ui.toast("请输入 0-999 的双方比分") end
+    local index = m[pos]
+    local function save()
+        if change(function(c) c[index][5],c[index][6]=tonumber(x),tonumber(y) end) then render() end
+    end
+    if rows[m[pos]][5]=="-" then save()
+    else ui.dialog("更正比分","用 "..x..":"..y.." 替换原比分？",save,function() end) end
+end)
+local name=ui.input(panel,"参赛队名")
+buttons("加入队伍",function()
+    local teams,m=roster()
+    if #m>0 then return ui.toast("赛程已锁定队伍") end
+    local s=clean(name)
+    if not name_ok(s) or #teams>=12 then return ui.toast("最多 12 队，队名 1-12 个字") end
+    for _,t in ipairs(teams) do if t==s then return ui.toast("队名重复") end end
+    if change(function(c) c[#c+1]={"T",s} end) then render() end
+end,"生成赛程",function()
+    local teams,m=roster()
+    if #m>0 or #teams<2 then return ui.toast("请在报名阶段添加至少两队") end
+    local ring={}
+    for i=1,#teams do ring[i]=i end
+    if #ring%2==1 then ring[#ring+1]=0 end
+    if change(function(c)
+        for round=1,#ring-1 do
+            for j=1,#ring//2 do
+                local a,b=ring[j],ring[#ring+1-j]
+                if a~=0 and b~=0 then c[#c+1]={"M",round,a,b,"-","-"} end
+            end
+            table.insert(ring,2,table.remove(ring))
+        end
+    end) then pos=1; render() end
+end,"新赛事",function()
+    ui.dialog("新赛事","清空本届队伍、赛程与比分？",function()
+        if change(function(c) for i=#c,1,-1 do c[i]=nil end end) then pos=1; render() end
+    end,function() end)
+end)
+ranking=label("")
+render()
