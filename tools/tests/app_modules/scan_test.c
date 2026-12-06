@@ -22,7 +22,7 @@ enum { DT_UNKNOWN = 0, DT_DIR = 4, DT_REG = 8 };
 struct dirent { unsigned char d_type; char d_name[256]; };
 typedef struct {
     HANDLE handle;
-    WIN32_FIND_DATAA data;
+    WIN32_FIND_DATAW data;
     bool first;
     struct dirent entry;
 } DIR;
@@ -35,13 +35,21 @@ static unsigned stat_calls, meta_opens, dir_opens, dir_live, iter_live, file_liv
 static bool force_unknown, fail_stat, fail_alloc;
 
 #ifdef _WIN32
+/* 主机适配显式使用 UTF-8；转换失败立即终止，不用替换字符掩盖路径错误。 */
+static void host_wide(const char *text, wchar_t *wide, int cap)
+{
+    assert(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, cap) > 0);
+}
+
 static DIR *host_opendir(const char *path)
 {
     char pattern[512];
     if (snprintf(pattern, sizeof(pattern), "%s/*", path) >= (int)sizeof(pattern)) return NULL;
+    wchar_t wide[512];
+    host_wide(pattern, wide, 512);
     DIR *dir = calloc(1, sizeof(*dir));
     if (!dir) return NULL;
-    dir->handle = FindFirstFileA(pattern, &dir->data);
+    dir->handle = FindFirstFileW(wide, &dir->data);
     if (dir->handle == INVALID_HANDLE_VALUE) { free(dir); return NULL; }
     dir->first = true;
     ++dir_opens;
@@ -51,9 +59,10 @@ static DIR *host_opendir(const char *path)
 
 static struct dirent *host_readdir(DIR *dir)
 {
-    if (!dir->first && !FindNextFileA(dir->handle, &dir->data)) return NULL;
+    if (!dir->first && !FindNextFileW(dir->handle, &dir->data)) return NULL;
     dir->first = false;
-    strcpy(dir->entry.d_name, dir->data.cFileName);
+    assert(WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, dir->data.cFileName, -1,
+                              dir->entry.d_name, (int)sizeof(dir->entry.d_name), NULL, NULL) > 0);
     dir->entry.d_type = force_unknown ? DT_UNKNOWN :
         (dir->data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? DT_DIR : DT_REG;
     return &dir->entry;
@@ -104,12 +113,33 @@ static int tracked_stat(const char *path, struct stat *st)
 {
     ++stat_calls;
     if (fail_stat) { errno = EIO; return -1; }
+#ifdef _WIN32
+    wchar_t wide[512];
+    host_wide(path, wide, 512);
+    struct _stat64i32 native;
+    int rc = _wstat64i32(wide, &native);
+    if (!rc) {
+        /* 生产迭代器只使用类型与尺寸，避免混用 MSVC 的两种 stat 结构。 */
+        memset(st, 0, sizeof(*st));
+        st->st_mode = native.st_mode;
+        st->st_size = native.st_size;
+    }
+    return rc;
+#else
     return stat(path, st);
+#endif
 }
 static FILE *tracked_fopen(const char *path, const char *mode)
 {
     ++meta_opens;
+#ifdef _WIN32
+    wchar_t wide[512], wide_mode[16];
+    host_wide(path, wide, 512);
+    host_wide(mode, wide_mode, 16);
+    FILE *file = _wfopen(wide, wide_mode);
+#else
     FILE *file = fopen(path, mode);
+#endif
     if (file) ++file_live;
     return file;
 }
@@ -276,8 +306,10 @@ static void scan_cases(void)
             if (run >= 3)
                 printf("{\"cap\":%zu,\"count\":%zu,\"digest\":\"%016" PRIx64 "\","
                        "\"stat_calls\":%u,\"meta_opens\":%u,\"dir_opens\":%u,"
-                       "\"warnings\":%u,\"host_us\":%.3f}\n",
-                       cap, count, digest, stat_calls, meta_opens, dir_opens, warnings, elapsed);
+                       "\"warnings\":%u,\"dir_live\":%u,\"iter_live\":%u,\"file_live\":%u,"
+                       "\"host_us\":%.3f}\n",
+                       cap, count, digest, stat_calls, meta_opens, dir_opens, warnings,
+                       dir_live, iter_live, file_live, elapsed);
         }
     }
 #if SCAN_CANDIDATE
@@ -310,9 +342,28 @@ static void scan_cases(void)
     assert(!dir_live && !iter_live && !file_live);
 }
 
-int main(void)
+/* 受控夹具的字段不含制表符或换行；输出原始 UTF-8 字节供预期字符串断言。 */
+static void dump_results(void)
+{
+    fw_script_info_t *out = calloc(64, sizeof(*out));
+    assert(out);
+    size_t count = 0;
+    reset_counters();
+    assert(fw_script_scan(out, 64, &count) == ESP_OK);
+    qsort(out, count, sizeof(*out), compare_info);
+    for (size_t i = 0; i < count; ++i)
+        printf("%s\t%s\t%s\n", out[i].path, out[i].name, out[i].desc);
+    free(out);
+    assert(!dir_live && !iter_live && !file_live);
+}
+
+int main(int argc, char **argv)
 {
     unit_cases();
-    scan_cases();
+    if (argc == 2 && !strcmp(argv[1], "--dump")) dump_results();
+    else {
+        assert(argc == 1);
+        scan_cases();
+    }
     return 0;
 }

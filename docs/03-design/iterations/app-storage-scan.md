@@ -4,13 +4,15 @@
 
 以 `de84458467fa8039bf7c3e57e6be07f54352163a` 为基线，在独立 `app-storage-scan` 分支只优化脚本管理页的整盘扫描：扫描需要名称和目录类型时，跳过文件尺寸查询。2026-12-06 的隔离主机夹具包含 1200 个媒体文件和 18 个可见脚本，完整扫描的 `stat` 调用从 1218 次降为 0 次，路径、名称、说明和元信息文件打开次数保持一致。
 
-本轮未增加缓存、后台任务或常驻缓冲，迭代器结构大小未变。目录模块流式加载沿用基线实现。本轮未执行固件构建、烧录、串口监视或物理 TF 卡测试；设备端耗时和内存数据仍待主线安排实板验证。PR 的最终 code review、批准和合并由用户控制。
+本轮未增加缓存、后台任务或常驻缓冲，迭代器结构大小未变。目录模块流式加载沿用基线实现。本地未执行固件构建、烧录、串口监视或物理 TF 卡测试；固件构建由对应提交的 CI 验证，设备端耗时和内存数据仍待主线安排实板验证。PR 的最终 code review、批准和合并由用户控制。
 
 ## 2. 原因与改动
 
 [脚本扫描器](../../../main/framework/src/fw_script.c) 递归遍历 `/sdcard` 和 `/internal`，只读取目录项的 `name`、`is_dir`，随后根据扩展名选择 Lua 文件并读取头部元信息。[存储迭代器](../../../main/services/src/svc_storage.c) 的原接口却对每个非目录调用 `stat` 填充 `size`，因此音乐、图片、普通文本等文件也产生一次路径查询，扫描器并不使用这个尺寸。
 
 当前 IDF 6.1 的 FatFs VFS 在 `components/fatfs/vfs/vfs_fat.c` 中直接把 `f_readdir` 返回的目录属性映射为 `DT_DIR` 或 `DT_REG`。已知类型已足以决定是否递归和检查扩展名，额外尺寸查询可以省略。
+
+该 VFS 还在 `readdir` 后缓存 `FILINFO`（1060–1064 行），随后匹配路径的 `stat` 可经 `vfs_fat_consume_stat_cache` 复用信息（816–828、858–860 行）。因此 1218→0 计量的是应用层 `stat` / VFS 调用数，省去路径处理、分发与锁等开销；它不等于减少 1218 次物理 TF 卡访问，也不证明原路径每次都会再次读取卡。实际介质 I/O 与设备端收益需另测。
 
 [存储接口](../../../main/services/include/svc_storage.h) 新增 `svc_storage_iter_next_ex(svc_storage_iter_t iter, bool with_size)`。原有 `svc_storage_iter_next` 调用新接口并传入 `true`，现有文件管理、曲库、图库等调用者仍取得文件尺寸。只有脚本扫描传入 `false`，该模式把 `size` 固定为 0。
 
@@ -27,11 +29,11 @@
 
 ## 3. 测量方法与数据
 
-[对照运行器](../../../tools/tests/app_modules/scan_run.py) 分别从基线 Git 提交、当前工作树提取真实生产迭代器和扫描器，使用相同的[主机夹具](../../../tools/tests/app_modules/scan_test.c) 编译。只重映射两个挂载点，并包装目录、`stat`、元信息文件打开 / 关闭及迭代器分配 / 释放以计数。Windows 适配使用 `FindFirstFileA` / `FindNextFileA` 提供条目和已知类型；生产的遍历、过滤、元信息、深度、长路径与容量代码没有重写。
+[对照运行器](../../../tools/tests/app_modules/scan_run.py) 分别从基线 Git 提交、当前工作树提取真实生产迭代器和扫描器，使用相同的[主机夹具](../../../tools/tests/app_modules/scan_test.c) 编译。只重映射两个挂载点，并包装目录、`stat`、元信息文件打开 / 关闭及迭代器分配 / 释放以计数。当前 Windows 适配使用 `FindFirstFileW` / `FindNextFileW`、`_wstat64i32` 与 `_wfopen`，边界以严格 UTF-8 转换，转换失败立即断言，不用替换字符掩盖错误；基线与候选共用该适配。生产的遍历、过滤、元信息、深度、长路径与容量代码没有重写。
 
 本次使用 Windows 主机、MSVC 19.51、CMake 3.30.2、Ninja 1.12.1，Debug 构建启用断言和 `/W4 /WX`。每个容量先预热 3 次，再测 31 次，耗时仅覆盖一次 `fw_script_scan`，结果排序和摘要计算在计时外。临时夹具在当前 worktree 的忽略构建目录内创建并自动清理，不读取用户数据。媒体正文仅为占位字节，不能用于推导媒体解码性能。
 
-完整扫描，结果容量为 64：
+以下保留生产提交 `2121976123daefec7438e06b4a2d5b95ce14020d` 的首次 ASCII 主机测量，原始 `build-host-scan` 目录保持不变。该次使用 A 版本 Windows 适配；新增 W 版本的 ASCII 与中文回归另存新目录，避免混淆两次运行。完整扫描，结果容量为 64：
 
 | 指标 | 基线 | 候选 |
 |---|---:|---:|
@@ -51,6 +53,7 @@
 ## 4. 回归结果
 
 - 扫描对照通过：空目录、1200 个媒体、混合大小写 `.lua` / `.LUA`、18 个可见脚本、深度 6 / 7、超长路径、容量 0 / 1 / 64；31 次记录的脚本摘要、元信息打开次数、目录打开次数和告警数一致。
+- 中文路径补测通过：12 个媒体、3 个脚本，逐项比较实际 `path` / `name` / `desc` 与显式预期，未仅比较摘要。预期为 `sdcard/脚本合集/天气助手.lua` / 天气助手 / 中文目录和文件名、`sdcard/脚本合集/工具/计算器.LUA` / 计算工具 / 大小写扩展名、`internal/内置脚本/时钟.lua` / 内置时钟 / 中文元信息。完整扫描两版均收录 3 项，`stat` 为 15→0，元信息打开 3 次、目录打开 7 次、告警 0 次；容量 0 / 1 / 64 的每条记录均附三类存活计数并断言为 0。相同 W 适配下 ASCII 夹具仍为 18 项、相同摘要与 1218→0。该夹具验证主机适配及生产扫描的 UTF-8 字节语义，未验证实板 FatFs 编码配置或卡介质。
 - 类型与失败断言通过：已知 / 未知类型 × 完整 / 无尺寸模式 × `stat` 成功 / 失败，共 8 组；旧接口仍返回普通文件的实际尺寸，失败仍为非目录、尺寸 0。空迭代器、目录打开失败、迭代器分配失败均覆盖。
 - 候选在强制所有条目为 `DT_UNKNOWN` 时仍找出同一批脚本。完整扫描、提前结束和各类失败后，目录句柄、迭代器分配、元信息文件句柄的存活计数全部归零。
 - 既有目录模块回归在 `LUA_32BITS=1` 下通过：缓存 false / nil、BOM、128 KiB 上限、循环、深度、路径、语法 / 运行失败重试、I/O 故障和 32 个持续 OOM 点；会话清理通过。
@@ -64,10 +67,10 @@
 在含有基线提交的 Git 仓库运行：
 
 ```text
-python tools/tests/app_modules/scan_run.py --build build-host-scan
+python tools/tests/app_modules/scan_run.py --build build-host-scan-utf8-final
 ```
 
-构建目录内保存 `report.json`、每个场景两版各 31 次的原始 `*.jsonl`、提取的生产函数以及主机可执行文件。机器上的工具路径可通过 `--cmake`、`--ninja`、`--vcvars` 覆盖；其他基线可传 `--baseline-ref`。详细入口见[测试说明](../../../tools/tests/app_modules/README.md)。已有依赖还原后，模块回归命令为：
+构建目录内保存 `report.json`、空 / ASCII 混合 / 中文三个场景两版各容量 31 次的原始 `*.jsonl`（合计 558 条）、中文实际条目的 `utf8-*-entries.json`、提取的生产函数以及主机可执行文件。报告包含候选完整 Git HEAD、工作树改动清单及生产三文件和测试两文件的 UTF-8 / LF 文本 SHA-256；冻结提交后需从干净工作树重跑，才可把结果绑定到该提交。保留旧测量目录，补测使用独立目录。机器上的工具路径可通过 `--cmake`、`--ninja`、`--vcvars` 覆盖；其他基线可传 `--baseline-ref`。详细入口见[测试说明](../../../tools/tests/app_modules/README.md)。已有依赖还原后，模块回归命令为：
 
 ```text
 python tools/tests/app_modules/run.py --build build-host-module32 --lua32

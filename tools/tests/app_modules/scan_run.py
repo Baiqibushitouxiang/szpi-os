@@ -1,6 +1,7 @@
 """对照编译真实存储迭代器和脚本扫描器；不读写物理 TF 卡或固件 build。"""
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -67,6 +68,25 @@ def fixture(root, media_count):
         (internal / "builtin.lua").write_bytes(b"-- @name Builtin\nreturn true\n")
 
 
+def utf8_fixture(root):
+    fixture(root, 0)
+    media = root / "sdcard/中文媒体/照片与音乐"
+    media.mkdir(parents=True)
+    for index in range(12):
+        suffix = (".bmp", ".mp3", ".txt")[index % 3]
+        (media / f"媒体-{index:02}{suffix}").write_bytes(b"fixture")
+    expected = [
+        {"path": "sdcard/脚本合集/天气助手.lua", "name": "天气助手", "desc": "中文目录和文件名"},
+        {"path": "sdcard/脚本合集/工具/计算器.LUA", "name": "计算工具", "desc": "大小写扩展名"},
+        {"path": "internal/内置脚本/时钟.lua", "name": "内置时钟", "desc": "中文元信息"},
+    ]
+    for item in expected:
+        path = root / item["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'-- @name {item["name"]}\n-- @desc {item["desc"]}\nreturn true\n', encoding="utf-8")
+    return sorted(expected, key=lambda item: item["path"])
+
+
 def build_one(build, ref, cmake, ninja, vcvars):
     build.mkdir(parents=True, exist_ok=True)
     candidate = extract(build, ref)
@@ -108,8 +128,10 @@ def summarize(records):
     for cap in (0, 1, 64):
         group = [r for r in records if r["cap"] == cap]
         assert len(group) == 31
-        fixed = ["count", "digest", "stat_calls", "meta_opens", "dir_opens", "warnings"]
+        fixed = ["count", "digest", "stat_calls", "meta_opens", "dir_opens", "warnings",
+                 "dir_live", "iter_live", "file_live"]
         item = {key: group[0][key] for key in fixed}
+        assert all(item[key] == 0 for key in ("dir_live", "iter_live", "file_live"))
         assert all(all(r[key] == item[key] for key in fixed) for r in group)
         times = sorted(r["host_us"] for r in group)
         item.update(samples=len(times), host_median_us=statistics.median(times),
@@ -132,22 +154,50 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     exes = {"baseline": build_one(build / "baseline", args.baseline_ref, args.cmake, args.ninja, args.vcvars),
             "candidate": build_one(build / "candidate", None, args.cmake, args.ninja, args.vcvars)}
-    report = {"baseline_ref": args.baseline_ref, "media_files": args.media_count,
+    candidate_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip()
+    changes = subprocess.check_output(["git", "status", "--porcelain"], cwd=REPO, text=True).splitlines()
+    source_paths = ("main/services/src/svc_storage.c", "main/framework/src/fw_script.c",
+                    "main/services/include/svc_storage.h", "tools/tests/app_modules/scan_test.c",
+                    "tools/tests/app_modules/scan_run.py")
+    source_hashes = {path: hashlib.sha256(source(path).encode("utf-8")).hexdigest() for path in source_paths}
+    report = {"baseline_ref": args.baseline_ref, "candidate_commit": candidate_commit,
+              "candidate_worktree_changes": changes, "source_sha256_utf8_lf": source_hashes,
+              "media_files": args.media_count,
               "scope": "主机隔离目录，3 次预热后 31 次；不代表 TF 卡或设备端耗时", "cases": {}}
-    for name, media_count in (("empty", 0), ("mixed", args.media_count)):
+    for name, media_count in (("empty", 0), ("mixed", args.media_count), ("utf8", 12)):
         with tempfile.TemporaryDirectory(prefix="szpi-scan-", dir=build) as temp:
-            fixture(Path(temp), media_count)
+            expected = utf8_fixture(Path(temp)) if name == "utf8" else None
+            if expected is None:
+                fixture(Path(temp), media_count)
             case = {}
             for label, exe in exes.items():
-                result = subprocess.run([str(exe)], cwd=temp, check=True, capture_output=True, text=True)
+                result = subprocess.run([str(exe)], cwd=temp, check=True, capture_output=True, encoding="utf-8")
                 (build / f"{name}-{label}.jsonl").write_text(result.stdout, encoding="utf-8")
                 case[label] = summarize([json.loads(line) for line in result.stdout.splitlines()])
+                if expected is not None:
+                    dump = subprocess.run([str(exe), "--dump"], cwd=temp, check=True,
+                                          capture_output=True, encoding="utf-8")
+                    rows = [line.split("\t") for line in dump.stdout.splitlines()]
+                    assert all(len(row) == 3 for row in rows), (label, rows)
+                    entries = [dict(zip(("path", "name", "desc"), row)) for row in rows]
+                    assert entries == expected, (label, entries, expected)
+                    case[label]["entries"] = entries
+                    (build / f"{name}-{label}-entries.json").write_text(
+                        json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
             for cap in ("0", "1", "64"):
                 before, after = case["baseline"][cap], case["candidate"][cap]
                 for key in ("count", "digest", "meta_opens", "dir_opens", "warnings"):
                     assert before[key] == after[key], (name, cap, key, before, after)
                 assert after["stat_calls"] == 0
-            if media_count:
+            if expected is not None:
+                case["expected_entries"] = expected
+                for label in exes:
+                    assert case[label]["64"]["count"] == 3
+                    assert case[label]["64"]["meta_opens"] == 3
+                    assert case[label]["64"]["dir_opens"] == 7
+                    assert case[label]["64"]["warnings"] == 0
+                assert case["baseline"]["64"]["stat_calls"] == 15
+            elif media_count:
                 assert case["candidate"]["64"]["count"] == 18
                 assert case["baseline"]["64"]["stat_calls"] == media_count + 18
             report["cases"][name] = case
