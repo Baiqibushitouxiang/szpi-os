@@ -1,0 +1,159 @@
+{
+  "schema": "video-host-package-provenance-v1",
+  "production_snapshot_sha256": "4be9513c2b4612f33e712dd1f231e134cbf8c800f8cdf6eeacd5cbaa8930d79e",
+  "source_production_patch_sha256": "4c9b6d3f563478f19bfd4c58f5375532eb168e03e982684517cf85d9a1a4525d",
+  "case_logic_unchanged": true,
+  "copies": [
+    {
+      "source_label": "service_fixture.c",
+      "source_sha256": "8d30e4a21f12a026ecf99a7dab9e45b87f744a54a5078d78d10ce0686e27593e",
+      "packaged_path": "service_fixture.c",
+      "packaged_sha256": "8d30e4a21f12a026ecf99a7dab9e45b87f744a54a5078d78d10ce0686e27593e",
+      "byte_equal": true
+    },
+    {
+      "source_label": "recovery/frozen-main-4be9513c/host/candidate_app_fixture.c",
+      "source_sha256": "011c93d58162d632c88bbfe9de64e6410db98033c6b142cf3cfcdc6f4a0497f6",
+      "packaged_path": "app_fixture.c",
+      "packaged_sha256": "ec2c6b012874ea66281ad131be3bcdc451b820dc5a15485344e98e6a3c6c9a47",
+      "byte_equal": false,
+      "adaptation_diff": "--- author/recovery/frozen-main-4be9513c/host/candidate_app_fixture.c\n+++ app_fixture.c\n@@ -1,6 +1,6 @@\n /* 使用真实 LVGL、真实 App、真实视频 Service；仅平台与通用页面设施为主机适配。 */\r\n #define main service_test_main\r\n-#include \"../service_fixture.c\"\r\n+#include \"service_fixture.c\"\r\n #undef main\r\n #include \"lvgl.h\"\r\n #include \"jpeg_decoder.h\"\r\n@@ -42,7 +42,7 @@\n }\r\n #define svc_video_take_frame app_take\r\n #define svc_video_get_status app_status\r\n-#include \"candidate_app_source.h\"\r\n+#include \"../../../main/apps/app_video/app_video.c\"\r\n #undef svc_video_take_frame\r\n #undef svc_video_get_status\r\n \r\n"
+    },
+    {
+      "source_label": "host_player.c",
+      "source_sha256": "082186a6486d70a4acd697cab4eb6b1a839c275f67eb8b16fe3771ff4b15915c",
+      "packaged_path": "parser_fixture.c",
+      "packaged_sha256": "d765fb13fc50b89e11e0c235535a4f676780451d3baf7e1b48dc1f51cc954cb0",
+      "byte_equal": false,
+      "adaptation_diff": "--- author/host_player.c\n+++ parser_fixture.c\n@@ -1,4 +1,4 @@\n-/* 自制 MJPEG 主机验证：链接未改动的 Espressif JPEG 源码。 */\n+/* 自制 MJPEG 主机验证：链接类型桥接后的 esp_jpeg 与 source TJPGD。 */\n #include <stdint.h>\n #include <stdio.h>\n #include <stdlib.h>\n"
+    },
+    {
+      "source_label": "app-host/stubs/esp_log.h",
+      "source_sha256": "be2c8c62169c5c603d785c52c40d69a6d76695b60e604244d2dc71eefd93ca08",
+      "packaged_path": "stubs/app/esp_log.h",
+      "packaged_sha256": "be2c8c62169c5c603d785c52c40d69a6d76695b60e604244d2dc71eefd93ca08",
+      "byte_equal": true
+    },
+    {
+      "source_label": "app-host/stubs/fw_common.h",
+      "source_sha256": "25e9ce8e8507bc6a4fccaa2983428dd0ffb046f50ebd728ac3d5838c3612e7e6",
+      "packaged_path": "stubs/app/fw_common.h",
+      "packaged_sha256": "25e9ce8e8507bc6a4fccaa2983428dd0ffb046f50ebd728ac3d5838c3612e7e6",
+      "byte_equal": true
+    },
+    {
+      "source_label": "app-host/stubs/fw_icons.h",
+      "source_sha256": "31305a1440425370a2b954401e88291f474596ddae1be46bdf2778b7dbeaa869",
+      "packaged_path": "stubs/app/fw_icons.h",
+      "packaged_sha256": "31305a1440425370a2b954401e88291f474596ddae1be46bdf2778b7dbeaa869",
+      "byte_equal": true
+    },
+    {
+      "source_label": "service-host/stubs/esp_err.h",
+      "source_sha256": "b5e3d5ceda9b9082d445d0492ccbaccb95f83f719eb038fec9f39122e77b5987",
+      "packaged_path": "stubs/service/esp_err.h",
+      "packaged_sha256": "b5e3d5ceda9b9082d445d0492ccbaccb95f83f719eb038fec9f39122e77b5987",
+      "byte_equal": true
+    },
+    {
+      "source_label": "service-host/stubs/esp_heap_caps.h",
+      "source_sha256": "855e6b48f8986e7653a2d7ce5cda68e67be136f0d98ed1ae826e7675c9863401",
+      "packaged_path": "stubs/service/esp_heap_caps.h",
+      "packaged_sha256": "855e6b48f8986e7653a2d7ce5cda68e67be136f0d98ed1ae826e7675c9863401",
+      "byte_equal": true
+    },
+    {
+      "source_label": "service-host/stubs/esp_log.h",
+      "source_sha256": "c89b764e419fad0c2f67a5294cdc25b79b63624e34d7ee823fcd969d5e7fac72",
+      "packaged_path": "stubs/service/esp_log.h",
+      "packaged_sha256": "c89b764e419fad0c2f67a5294cdc25b79b63624e34d7ee823fcd969d5e7fac72",
+      "byte_equal": true
+    },
+    {
+      "source_label": "service-host/stubs/esp_timer.h",
+      "source_sha256": "7d18e645f5bbf86bc5cd3562329efe893c1e9b91ea51c4cb9b5802224b5152ca",
+      "packaged_path": "stubs/service/esp_timer.h",
+      "packaged_sha256": "7d18e645f5bbf86bc5cd3562329efe893c1e9b91ea51c4cb9b5802224b5152ca",
+      "byte_equal": true
+    },
+    {
+      "source_label": "service-host/stubs/freertos/FreeRTOS.h",
+      "source_sha256": "f7cdc64498881ac1fcc9e1a3bac77c0f4061171e909f2f1296e8db7616368fac",
+      "packaged_path": "stubs/service/freertos/FreeRTOS.h",
+      "packaged_sha256": "f7cdc64498881ac1fcc9e1a3bac77c0f4061171e909f2f1296e8db7616368fac",
+      "byte_equal": true
+    },
+    {
+      "source_label": "service-host/stubs/freertos/task.h",
+      "source_sha256": "834f6939ee9fe10f0cda144b4605e6073b7e4b7563a1e810ae4c58421b81f841",
+      "packaged_path": "stubs/service/freertos/task.h",
+      "packaged_sha256": "834f6939ee9fe10f0cda144b4605e6073b7e4b7563a1e810ae4c58421b81f841",
+      "byte_equal": true
+    },
+    {
+      "source_label": "host/stubs/esp_check.h",
+      "source_sha256": "adcc6d97c93ecca6c14a182f0130b41daf8c28d8775252dd0b13ee5381b7a7f5",
+      "packaged_path": "stubs/jpeg/esp_check.h",
+      "packaged_sha256": "adcc6d97c93ecca6c14a182f0130b41daf8c28d8775252dd0b13ee5381b7a7f5",
+      "byte_equal": true
+    },
+    {
+      "source_label": "host/stubs/esp_err.h",
+      "source_sha256": "3409d8c366798e5612d7742310f7ff3b214cb2172a0dcc52abcc5b58e3943387",
+      "packaged_path": "stubs/jpeg/esp_err.h",
+      "packaged_sha256": "3409d8c366798e5612d7742310f7ff3b214cb2172a0dcc52abcc5b58e3943387",
+      "byte_equal": true
+    },
+    {
+      "source_label": "host/stubs/esp_log.h",
+      "source_sha256": "5f123f4f05b28eb14a58e5f38474a81f31a4c424e8e1f2ced5e94865d364690c",
+      "packaged_path": "stubs/jpeg/esp_log.h",
+      "packaged_sha256": "5f123f4f05b28eb14a58e5f38474a81f31a4c424e8e1f2ced5e94865d364690c",
+      "byte_equal": true
+    },
+    {
+      "source_label": "host/stubs/esp_rom_caps.h",
+      "source_sha256": "aecb9819eb04bf5ad6cd2535cfac9b1bed5ef7946e551eff2224759862e16294",
+      "packaged_path": "stubs/jpeg/esp_rom_caps.h",
+      "packaged_sha256": "aecb9819eb04bf5ad6cd2535cfac9b1bed5ef7946e551eff2224759862e16294",
+      "byte_equal": true
+    },
+    {
+      "source_label": "host/stubs/esp_system.h",
+      "source_sha256": "aecb9819eb04bf5ad6cd2535cfac9b1bed5ef7946e551eff2224759862e16294",
+      "packaged_path": "stubs/jpeg/esp_system.h",
+      "packaged_sha256": "aecb9819eb04bf5ad6cd2535cfac9b1bed5ef7946e551eff2224759862e16294",
+      "byte_equal": true
+    },
+    {
+      "source_label": "host/stubs/freertos/FreeRTOS.h",
+      "source_sha256": "9686ca22158a62a948f7cc8a7787282d2c02d615cb38c9e6913386d0ca894775",
+      "packaged_path": "stubs/jpeg/freertos/FreeRTOS.h",
+      "packaged_sha256": "9686ca22158a62a948f7cc8a7787282d2c02d615cb38c9e6913386d0ca894775",
+      "byte_equal": true
+    },
+    {
+      "source_label": "host/stubs/sdkconfig.h",
+      "source_sha256": "ffd73e709a985052bdeddd65e4a574799e47b78e9f999b2646df3a1a36c40109",
+      "packaged_path": "stubs/jpeg/sdkconfig.h",
+      "packaged_sha256": "ffd73e709a985052bdeddd65e4a574799e47b78e9f999b2646df3a1a36c40109",
+      "byte_equal": true
+    },
+    {
+      "source_label": "run_host.py",
+      "source_sha256": "7ce54bc4026fc66085676e294f8a50c61f81ac88a985f34978801a7f96ab719f",
+      "packaged_path": "parser_cases.py",
+      "source_section": "self-generated assets through report",
+      "adaptations": [
+        "CLI executable/output paths replace private absolute paths",
+        "build setup moved to portable CMake/run.py",
+        "decoder description names the actual host ABI bridge",
+        "JPEG source directory supplied explicitly for provenance hashes"
+      ],
+      "case_assertions_changed": false,
+      "packaged_sha256": "0c01b31200bd22e5b86ba2cf1dc3ea1ea7112ffceba217ef7ed72ad47be70d61",
+      "byte_equal": false,
+      "case_section_verified": true
+    }
+  ]
+}

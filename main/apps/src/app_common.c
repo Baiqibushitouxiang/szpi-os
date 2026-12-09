@@ -31,6 +31,7 @@
 #include "app_recorder.h"
 #include "app_camera.h"
 #include "app_image.h"
+#include "app_video.h"
 #include "app_stopwatch.h"
 #include "app_timer.h"
 #include "app_imu.h"
@@ -84,6 +85,7 @@ void app_register_all(void)
     ESP_ERROR_CHECK(fw_app_mgr_register(&app_recorder_desc));
     ESP_ERROR_CHECK(fw_app_mgr_register(&app_camera_desc));
     ESP_ERROR_CHECK(fw_app_mgr_register(&app_image_desc));
+    ESP_ERROR_CHECK(fw_app_mgr_register(&app_video_desc));
     ESP_ERROR_CHECK(fw_app_mgr_register(&app_stopwatch_desc));
     ESP_ERROR_CHECK(fw_app_mgr_register(&app_timer_desc));
     ESP_ERROR_CHECK(fw_app_mgr_register(&app_imu_desc));

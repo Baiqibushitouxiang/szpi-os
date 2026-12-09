@@ -5,7 +5,7 @@ idf_component_register(
     # _binary_index_html_start / _end，见 svc_web.c）
     EMBED_FILES "assets/web/index.html"
     REQUIRES peripherals nvs_flash esp_netif esp_wifi esp_event esp_http_client esp_http_server esp_timer
-             chmorgan__esp-libhelix-mp3 mbedtls mqtt esp_websocket_client esp_app_format bt spi_flash
+             chmorgan__esp-libhelix-mp3 mbedtls mqtt esp_websocket_client esp_app_format bt spi_flash espressif__esp_jpeg
 )
 
 # 崩溃现场捕获：包装 IDF 的 panic handler，实现见 svc_sysinfo.c
