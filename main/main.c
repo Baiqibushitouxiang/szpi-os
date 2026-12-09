@@ -22,6 +22,10 @@
 
 static const char *TAG = "szpi-os";
 
+#ifdef SZPI_MEDIA_AUTOCHECK
+void media_autocheck(void);
+#endif
+
 #ifdef SZPI_UI_BENCH
 void ui_switch_bench(void);
 #endif
@@ -77,6 +81,9 @@ void app_main(void)
     }
 
     ESP_LOGI(TAG, "===== Ready =====");
+#ifdef SZPI_MEDIA_AUTOCHECK
+    media_autocheck();
+#endif
 #ifdef SZPI_DIRECTORY_CHECK
     extern void directory_media_check(void);
     directory_media_check();

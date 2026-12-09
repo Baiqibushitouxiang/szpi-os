@@ -2,6 +2,10 @@ idf_component_register(
     SRCS "main.c"
     REQUIRES drivers peripherals services framework apps nvs_flash
 )
+if(SZPI_MEDIA_AUTOCHECK)
+    target_sources(${COMPONENT_LIB} PRIVATE "../tools/media_autocheck.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SZPI_MEDIA_AUTOCHECK=1)
+endif()
 if(SZPI_DIRECTORY_CHECK)
     target_sources(${COMPONENT_LIB} PRIVATE "../tools/directory_media_check.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SZPI_DIRECTORY_CHECK=1)

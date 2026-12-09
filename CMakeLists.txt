@@ -32,6 +32,19 @@ if(SZPI_DISPLAY_CHECK AND (SZPI_UI_BENCH OR SZPI_FOREGROUND_CHECK OR SZPI_BOARD_
     message(FATAL_ERROR "Run the display comparison separately from the other benchmarks")
 endif()
 
+option(SZPI_MEDIA_AUTOCHECK "Ready 后验证已有 TF 卡媒体的软件通路" OFF)
+if(SZPI_MEDIA_AUTOCHECK)
+    foreach(probe IN ITEMS SZPI_DIRECTORY_CHECK SZPI_HOTPATH_CHECK SZPI_CAMERA_RAW_PROBE
+            SZPI_CAMERA_CAPTURE_CHECK SZPI_DISPLAY_CHECK SZPI_PLATFORM_CHECK
+            SZPI_CAM_PRESENT_CHECK SZPI_CAM_24_CHECK SZPI_CAM_AUDIO_CHECK SZPI_CAM_OPEN_CHECK
+            SZPI_CAM_FREEZE_CHECK SZPI_MOTION_CHART SZPI_DISPLAY_FINAL SZPI_FOREGROUND_CHECK
+            SZPI_UI_BENCH SZPI_BOARD_ENDURANCE)
+        if(${probe})
+            message(FATAL_ERROR "Media autocheck requires an isolated diagnostic build")
+        endif()
+    endforeach()
+endif()
+
 # 五个目录各注册为一个组件，对应五层架构
 set(EXTRA_COMPONENT_DIRS
     main/drivers main/peripherals main/services main/framework main/apps)

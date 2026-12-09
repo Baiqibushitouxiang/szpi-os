@@ -1,6 +1,8 @@
 # 源码发布清单
 
-本清单用于冻结后的首次导入与后续 PR review。规则由根目录 [.gitignore](../../.gitignore) 落实，实际暂存内容仍需逐项复核。详细路径见 [source-files.txt](source-files.txt)。2026-12-06 首次导入 [`a9b5cd0130bd5016a5b70663f60a6e884f6f83f8`](https://github.com/Baiqibushitouxiang/szpi-os/commit/a9b5cd0130bd5016a5b70663f60a6e884f6f83f8) 共 417 项文件，清单文本 SHA-256 为 `d5cca22a6f28fa125f78a60bbb3dd5387c07ec36136d6eaa469a8e346b1409ce`。本次 CI 两行修复与发布记录补录未增删文件路径；后续新增或删除源码时同步更新该清单。
+本清单用于冻结后的首次导入与后续 PR review。规则由根目录 [.gitignore](../../.gitignore) 落实，实际暂存内容仍需逐项复核。详细路径见 [source-files.txt](source-files.txt)。2026-12-06 首次导入 [`a9b5cd0130bd5016a5b70663f60a6e884f6f83f8`](https://github.com/Baiqibushitouxiang/szpi-os/commit/a9b5cd0130bd5016a5b70663f60a6e884f6f83f8) 共 417 项文件，初始清单文本 SHA-256 为 `d5cca22a6f28fa125f78a60bbb3dd5387c07ec36136d6eaa469a8e346b1409ce`。
+
+当前临时媒体诊断分支以 `0eba1854ad8af93703c881510610a11b341131ec` 的 442 项源码为基础，新增[诊断说明](../03-design/iterations/media-autocheck/README.md)与[诊断源码](../../tools/media_autocheck.c)，清单共 444 项，与此分支待提交路径集合一致。工作流仅在临时诊断分支显式开启 `SZPI_MEDIA_AUTOCHECK`；日常 CMake 选项保持默认 OFF。用户歌曲、TF 卡数据、凭据、设备备份及本机证据目录均未新增至源码。后续新增或删除源码时同步更新清单。
 
 ## 纳入源码仓库
 

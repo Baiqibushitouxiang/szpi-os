@@ -50,6 +50,7 @@ docs/03-design/08-xiaozhi-app-feasibility.md
 docs/03-design/iterations/app-storage-scan.md
 docs/03-design/iterations/display-touch/2026-12-06-lcd-slot-pipeline.md
 docs/03-design/iterations/image-lifecycle/README.md
+docs/03-design/iterations/media-autocheck/README.md
 docs/03-design/iterations/music-lifecycle/README.md
 docs/03-design/iterations/video-mjpeg-prototype.md
 docs/04-release/00-release-readiness.md
@@ -328,6 +329,7 @@ tools/hotpath_check.c
 tools/icons_home_preview.png
 tools/icons_status_preview.png
 tools/icons_ui_preview.png
+tools/media_autocheck.c
 tools/motion_chart.c
 tools/mqtt/HARDWARE_LAN.md
 tools/mqtt/README.md
